@@ -20,7 +20,8 @@ fetch() {
   # Windows: the patch and the gzip files need the bytes as they are
   git -C "$dir" config core.autocrlf false
   git -C "$dir" remote add origin "$url"
-  [ $# -eq 0 ] || git -C "$dir" sparse-checkout set --no-cone "$@"
+  # through stdin: Git Bash on Windows would turn "/models" into a Windows path
+  [ $# -eq 0 ] || printf "%s\n" "$@" | git -C "$dir" sparse-checkout set --no-cone --stdin
   # only the files that are checked out, not the whole history
   git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$commit"
   git -C "$dir" -c advice.detachedHead=false checkout -q FETCH_HEAD

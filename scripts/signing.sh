@@ -32,6 +32,13 @@ keychain() {
 }
 
 need() { [ -s "$DIR/release.p12" ] || { echo "sertifikat yo'q: avval scripts/signing.sh create" >&2; exit 1; }; }
+# the password of a backup file: typed, or UZSTT_BACKUP_PASSWORD
+password() {
+  [ -n "${UZSTT_BACKUP_PASSWORD:-}" ] || read -rs -p "zaxira fayl paroli: " UZSTT_BACKUP_PASSWORD
+  echo
+  [ "${#UZSTT_BACKUP_PASSWORD}" -ge 8 ] || { echo "parol kamida 8 belgi bo'lsin" >&2; exit 1; }
+  export UZSTT_BACKUP_PASSWORD
+}
 sparkle_key() { # to a file: generate_keys does not write to a pipe
   [ -x "$KEYS" ] || { echo "avval app/build.sh ni ishga tushiring" >&2; exit 1; }
   "$KEYS" -x "$1" >/dev/null
@@ -57,19 +64,21 @@ create)
 backup)
   need
   out=${2:?fayl nomi kerak}
+  password
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cp "$DIR/release.p12" "$DIR/password" "$tmp/"
   sparkle_key "$tmp/sparkle"
-  tar -C "$tmp" -cf - release.p12 password sparkle | /usr/bin/openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -out "$out"
+  tar -C "$tmp" -cf - release.p12 password sparkle | /usr/bin/openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -pass env:UZSTT_BACKUP_PASSWORD -salt -out "$out"
   echo "tayyor: $out"
   ;;
 restore)
   in=${2:?fayl nomi kerak}
   [ ! -e "$DIR/release.p12" ] || { echo "bu Mac'da sertifikat bor: $DIR" >&2; exit 1; }
+  password
   mkdir -p "$DIR"
   trap 'rm -f "$DIR/sparkle"' EXIT
-  /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$in" | tar -C "$DIR" -xf -
+  /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:UZSTT_BACKUP_PASSWORD -in "$in" | tar -C "$DIR" -xf -
   keychain
   # a Mac that still has the key keeps it
   [ "$("$KEYS" -p 2>/dev/null)" = "$SPARKLE_PUBLIC_KEY" ] || "$KEYS" -f "$DIR/sparkle"
