@@ -260,8 +260,8 @@ scripts/signing.sh github             # ixtiyoriy: GitHub’ning o‘zida reliz 
 Zaxira faylini boshqa joyda (bulut, fleshka), parolini parol menejerida saqlang.
 
 1. `app/Info.plist`, `Cargo.toml` va `windows/Cargo.toml` da versiyani oshiring, `CHANGELOG.md` ga bo‘lim qo‘shing, commit qiling.
-2. `scripts/release.sh --publish` DMG’ni yasaydi, GitHub Releases’ga qo‘yadi va `appcast.xml` ni yangilaydi (`brew install create-dmg` kerak). `--publish` siz faqat DMG yasaladi.
-3. `Bayon-Setup.exe` ni Windows ish jarayoni (Actions → Windows) yasaydi va haqiqiy Windows’da sinaydi; uni relizga qo‘shing.
+2. Push qiling va Actions → Windows tugashini kuting: u `Bayon-Setup.exe` ni yig‘adi va haqiqiy Windows’da sinaydi.
+3. `scripts/release.sh --publish` DMG yasaydi, uni `Bayon-Setup.exe` bilan birga GitHub Releases’ga qo‘yadi va `appcast.xml` ni yangilaydi (`brew install create-dmg` kerak). `--publish` siz faqat DMG yasaladi.
 
 Mac’da ogohlantirishsiz ochilishi uchun Apple Developer ID (yiliga $99) kerak: `BAYON_SIGN`, `BAYON_NOTARY`, `scripts/release.sh` boshida yozilgan.
 

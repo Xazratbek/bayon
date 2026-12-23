@@ -91,6 +91,7 @@ Audio -> `segment.rs` (Silero VAD, start and end of an utterance) -> `engine.rs`
 - The app was called UzSTT until 0.2. The bundle id `uz.uzstt.app`, the certificate's name and `~/.config/uzstt-signing` keep
   the old name on purpose: with another id macOS and Sparkle see another app.
 - Updates (Sparkle) read `appcast.xml` on `main`; `app/release.conf` names the repository and the public key.
-  The release notes are the version's part of `CHANGELOG.md`. `Bayon-Setup.exe` comes from the `Windows` workflow.
+  The release notes are the version's part of `CHANGELOG.md`. `Bayon-Setup.exe` comes from the
+  `Windows` workflow of the released commit, so that has to pass first.
 - Every accuracy change is measured with the `bench` example before it stays.
 - Never commit models, recordings, signing keys or logs.

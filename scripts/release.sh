@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes dist/Bayon.dmg; with --publish also puts it on GitHub Releases and announces it in appcast.xml.
+# Makes dist/Bayon.dmg; with --publish also puts it and Bayon-Setup.exe on GitHub Releases and announces it in appcast.xml.
 #   scripts/release.sh                       DMG only, nothing leaves this Mac
 #   scripts/release.sh --publish             the whole release (asks before sending)
 # The news is the part of CHANGELOG.md for this version. On GitHub: Actions -> Reliz -> Run workflow does the same.
@@ -29,6 +29,16 @@ mkdir -p dist
 awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > "$NOTES"
 if [ "$PUBLISH" = "--publish" ]; then
   grep -q '[^[:space:]]' "$NOTES" || { echo "CHANGELOG.md da '## $VERSION' bo'limi yo'q" >&2; exit 1; }
+fi
+
+# the Windows installer comes from GitHub, where this very commit was built and tried on a real Windows
+SETUP=dist/Bayon-Setup.exe
+if [ "$PUBLISH" = "--publish" ]; then
+  RUN=$(gh run list --repo "$GITHUB_REPO" --workflow windows.yml --commit "$(git rev-parse HEAD)" --status success \
+    --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+  [ -n "$RUN" ] || { echo "bu commit uchun Windows ish jarayoni (Actions -> Windows) hali o'tmagan" >&2; exit 1; }
+  rm -f "$SETUP"
+  gh run download "$RUN" --repo "$GITHUB_REPO" --name Bayon-Setup --dir dist
 fi
 
 app/build.sh
@@ -64,7 +74,7 @@ if [ -z "${BAYON_YES:-}" ]; then
   read -r -p "$GITHUB_REPO ga v$VERSION chiqarilsinmi? (ha/yo'q) " yes
   [ "$yes" = "ha" ] || exit 1
 fi
-gh release create "v$VERSION" "$DMG" --repo "$GITHUB_REPO" --title "v$VERSION" --notes-file "$NOTES"
+gh release create "v$VERSION" "$DMG" "$SETUP" --repo "$GITHUB_REPO" --title "v$VERSION" --notes-file "$NOTES"
 # announced only once the file is there to download
 VERSION=$VERSION BUILD=$BUILD REPO=$GITHUB_REPO SIGNED=$SIGNED DATE=$(LC_ALL=C date "+%a, %d %b %Y %H:%M:%S %z") \
   perl -0pi -e 's{(    <language>.*?</language>\n)}{$1    <item>
