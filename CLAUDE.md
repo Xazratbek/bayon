@@ -1,20 +1,27 @@
 # CLAUDE.md
 
-Offline Uzbek speech-to-text for macOS (also English, Russian, Ukrainian). One Rust engine, two front ends:
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-- `bayon`: terminal CLI (microphone, WAV file, local server).
-- `Bayon.app`: menu bar app. Hold Option, speak, let go: the text is pasted where the cursor is.
+Bayon: offline Uzbek speech-to-text (also English, Russian, Ukrainian). One Rust engine, three front ends:
 
-User-facing strings and `README.md` are in Uzbek; code and comments in English.
+- `bayon`: terminal CLI (microphone, WAV file, local server), macOS and Windows.
+- `app/`: `Bayon.app`, a macOS menu bar app in Swift. Hold Option, speak, let go: the text is pasted where the cursor is.
+- `windows/`: `Bayon.exe`, the same for Windows in Rust and Slint (a crate of its own that uses the engine directly).
+
+User-facing strings, `README.md` and `CHANGELOG.md` are in Uzbek; code and comments in English.
 
 ## Commands
 
 ```sh
 scripts/setup.sh                       # libraries (vendor/) and models (models/); neither is in git
 cargo build --release                  # engine + CLI, also target/release/libbayon.a for the app
-cargo test --release                   # cargo test --release engine::tests for one module
+cargo test --release                   # one module: cargo test --release engine::tests; one test: … mixed::tests::<name>
 cargo clippy --release --all-targets
-(cd app && swift test -c release)      # needs libbayon.a
+(cd app && swift test -c release)      # needs libbayon.a; one test: --filter AccurateTests.AccurateTests/testChecksum
+(cd windows && cargo run)              # the Windows app's windows also open on a Mac (no hotkey, no typing)
+cargo clippy --manifest-path windows/Cargo.toml --target x86_64-pc-windows-msvc   # type-checks the real Windows code from a Mac
+scripts/windows.sh                     # on Windows: dist/Bayon-Setup.exe
+python3 scripts/charts.py              # README charts (docs/*.svg) from the numbers in that file
 app/build.sh                           # dist/Bayon.app; --install also replaces /Applications/Bayon.app
 scripts/fleurs.sh                      # labelled speech for the benchmark (bench/data)
 cargo run --release --example bench -- bench/data/dev.tsv bench/data/dev   # word and character errors
@@ -22,8 +29,11 @@ cargo run --release --example bench -- bench/data/dev.tsv bench/data/dev   # wor
 
 Look at the UI without microphone and hotkey: `dist/Bayon.app/Contents/MacOS/Bayon --quiet --background --settings general`
 (or `words`, `permissions`), `--quiet --overlay "matn"`, `--quiet --review "matn"`. A whole dictation from a 16-bit WAV:
-`--quiet --say x.wav -delivery jonli -alphabet kirill` types into the app in front; `--type-into com.apple.TextEdit` sends
-live words to that app in the background (Accessibility path only, key presses need the app in front).
+`--quiet --say x.wav` writes the text and the wait for it to `~/Library/Logs/Bayon.log` and nowhere else; with
+`-delivery jonli --type-into com.apple.TextEdit` live words go to that app (Accessibility path only, key presses need the app
+in front). `BAYON_ACCURATE=folder` points to the accurate model. The Windows app has `--settings 0|1|2`, `--overlay`,
+`--review`, `BAYON_MIC=x.wav` (instead of the microphone) and `BAYON_HOME`; `windows/try.py` uses them on a real Windows
+in CI (installs, dictates into Notepad with key events, takes screenshots, uninstalls).
 
 ## Architecture
 
@@ -42,6 +52,12 @@ Audio -> `segment.rs` (Silero VAD, start and end of an utterance) -> `engine.rs`
   Uzbek utterances only (`write_in`). `cyrillic.rs` works by letters plus the word list `cyrillic.tsv` (from lotin-kirill,
   our own under `# own`; keys in the recognizer's letters); a final ь is dropped before an ending. On 31,520 words of
   Cyrillic news it had not been tuned on, 0.21% came out differently (lotin-kirill itself: 0.30%).
+- `mixed.rs` finds phrases in another language: the language ID runs on 2 s windows along the utterance and phrases that are
+  surely another language go to its recognizer. Only when all models are loaded, so the CLI with a forced language is not
+  affected. The commit then comes as several `Language`, `Commit` groups.
+- `app/Sources/Accurate` (no UI, tested): GigaAM-Multilingual-v2 in Core ML, downloaded on request. `STT.again` lets it write
+  the final text of a recording in one language of up to 5 minutes, by default only when `Noise.isLoud`: it leaves words
+  out of spontaneous speech (20.5% word errors against 12.3%) but makes a third fewer in noise.
 - `level.rs` raises quiet speech to 0.01 RMS and leaves louder speech alone. `dictionary.rs` puts the user's names in by sound.
 - `Trigger` (hold / tap) and `TriggerLogic` in `DictationCore` decide what Option, other keys and clicks mean; `Hotkey.swift`
   only listens. `Delivery`: at the end (paste), live (`LiveTyper`), confirm (box in `OverlayView`), clipboard.
@@ -52,7 +68,8 @@ Audio -> `segment.rs` (Silero VAD, start and end of an utterance) -> `engine.rs`
 ## Gotchas
 
 - Permissions: Microphone, Accessibility (paste), Input Monitoring (hotkey). An ad hoc signature loses them on every
-  build; set `BAYON_SIGN` to a signing identity of your own.
+  build; `scripts/signing.sh create` makes a certificate that `app/build.sh` then uses. All releases must be signed with the
+  certificate named in `app/release.conf` (`SIGN_CERT`) and in `scripts/install.sh`, or every user is asked again.
 - Never touch `AVAudioEngine.inputNode` at launch: it blocks startup.
 - SwiftPM writes the deployment target as the SDK version and macOS then draws the app in the old style; `app/build.sh`
   corrects it with `vtool`.
@@ -65,11 +82,15 @@ Audio -> `segment.rs` (Silero VAD, start and end of an utterance) -> `engine.rs`
 - `patches/tinyasr-live.patch` is our change to the library's live session (`live_window`, `ends_turn`, no second pass after a
   pause). `scripts/setup.sh` applies it. After editing `vendor/tinyasr`, write it again with `git -C vendor/tinyasr diff -- src`
   under the patch's own text.
-- Tried and dropped, no gain: beam 1/2/8, `target-cpu`, fat LTO, more than 4 threads, the library's context phrases.
+- Tried and dropped, no gain: beam 1/2/8, `target-cpu`, fat LTO, more than 4 threads, the library's context phrases.; for noise: spectral and
+  neural denoisers (GTCRN, Wiener) and other VAD thresholds, all worse than nothing.
 - `transcribe` cuts long recordings at quiet places about every minute and recognizes the parts in parallel.
 - Finished recordings in a known language go through `engine::transcribe` (no live text, several times faster); only
   dictation and automatic language use `Engine`.
 - The settings use a macOS 26 API behind `#available`, so building needs Xcode 26; the app runs on macOS 14.
+- The app was called UzSTT until 0.2. The bundle id `uz.uzstt.app`, the certificate's name and `~/.config/uzstt-signing` keep
+  the old name on purpose: with another id macOS and Sparkle see another app.
 - Updates (Sparkle) read `appcast.xml` on `main`; `app/release.conf` names the repository and the public key.
+  The release notes are the version's part of `CHANGELOG.md`. `Bayon-Setup.exe` comes from the `Windows` workflow.
 - Every accuracy change is measured with the `bench` example before it stays.
 - Never commit models, recordings, signing keys or logs.

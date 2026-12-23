@@ -7,18 +7,18 @@ import pathlib
 
 # word errors in %: the built-in model, the accurate model
 ACCURACY = [
-    ("O‘qilgan matn", 0, 0),
-    ("Turli viloyat shevasi", 0, 0),
-    ("Ovozli xabar", 0, 0),
-    ("Erkin suhbat", 0, 0),
-    ("Kafe shovqini", 0, 0),
-    ("Juda kuchli shovqin", 0, 0),
+    ("Ovoz chiqarib o‘qish", 10.7, 7.6),
+    ("Viloyat shevalari", 10.1, 6.5),
+    ("Erkin suhbat", 12.3, 20.5),
+    ("Ovozli xabarlar", 19.6, 20.4),
+    ("Kafe shovqini", 21.3, 13.6),
+    ("Gavjum maydon", 16.7, 11.1),
 ]
 # milliseconds from letting the key go to the final text: 0.1, now
-WAIT = [("Qisqa jimlikdan keyin", 238, 15), ("Gap tugashi bilan", 220, 130)]
+WAIT = [("Qisqa jimlikdan keyin", 178, 26), ("Gap tugashi bilan", 224, 113)]
 # how many times faster than the recording plays
 SPEED = [
-    ("Mac, M2 Pro", 0),
+    ("Mac, M2 Pro", 64),
     ("Windows, ARM", 58),
     ("Windows, x64", 27),
     ("Mac, Intel", 17),

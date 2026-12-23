@@ -4,6 +4,7 @@ import SwiftUI
 struct AccurateSection: View {
     @ObservedObject var accurate: AccurateState
     @AppStorage(AccurateState.key) private var on = true
+    @AppStorage(AccurateState.alwaysKey) private var always = false
 
     var body: some View {
         Section {
@@ -24,6 +25,12 @@ struct AccurateSection: View {
                 LabeledContent("Aniqroq model") { ProgressView().controlSize(.small) }
             case .ready:
                 Toggle("Aniqroq model", isOn: $on).onChange(of: on) { accurate.apply() }
+                Picker("Qachon", selection: $always) {
+                    Text("Faqat shovqinda").tag(false)
+                    Text("Har doim").tag(true)
+                }
+                .disabled(!on)
+                .onChange(of: always) { accurate.changed() }
                 LabeledContent("Diskdagi joyi: \(AccurateState.megabytes) MB") {
                     Button("O‘chirib tashlash", role: .destructive) { accurate.remove() }
                 }
@@ -37,7 +44,7 @@ struct AccurateSection: View {
                 Text(why).foregroundStyle(.red)
             }
         } footer: {
-            Text("Shovqinda, shevada va ismlarda kamroq xato qiladi. Gap tugagach matnni qaytadan yozadi, shuning uchun yakuniy matn taxminan yarim soniya kechroq chiqadi. Uzoq erkin suhbatda oddiy model yaxshiroq. U ham internetsiz ishlaydi.")
+            Text("Shovqinda uchdan bir kamroq xato qiladi. Gap tugagach matnni qaytadan yozadi, yakuniy matn taxminan yarim soniya kechroq chiqadi. “Har doim” adabiy tilda diktovka qilganda va shevada foydali, lekin erkin suhbatda so‘zlarni tashlab ketadi. U ham internetsiz ishlaydi.")
         }
     }
 }

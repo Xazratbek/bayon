@@ -11,6 +11,8 @@ final class AccurateState: ObservableObject {
     }
 
     static let key = "accurateModel"
+    /// Off: only for noisy recordings.
+    static let alwaysKey = "accurateAlways"
     static let megabytes = Int(AccurateFiles.size / 1_000_000)
 
     @Published private(set) var status = Status.absent
@@ -23,6 +25,7 @@ final class AccurateState: ObservableObject {
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Bayon/Accurate")
 
     var on: Bool { UserDefaults.standard.object(forKey: Self.key) as? Bool ?? true }
+    var always: Bool { UserDefaults.standard.bool(forKey: Self.alwaysKey) }
 
     /// Loads it when it is here and wanted, else lets it go.
     func apply() {

@@ -14,6 +14,8 @@ final class STT: @unchecked Sendable {
     /// For this recording. A model that comes while somebody speaks has not heard the beginning, so it waits.
     private var accurate: AccurateModel?
     private var next: AccurateModel?
+    /// Also when there is no noise.
+    private var always = false
     /// Longer recordings keep the quick model's text: nobody waits half a minute after speaking.
     private static let longest = 5 * 60 * 16_000
 
@@ -27,8 +29,8 @@ final class STT: @unchecked Sendable {
     }
 
     /// Writes the final text again from the next recording on; nil for the quick model's text.
-    func setAccurate(_ model: AccurateModel?) {
-        queue.async { self.next = model }
+    func setAccurate(_ model: AccurateModel?, always: Bool) {
+        queue.async { (self.next, self.always) = (model, always) }
     }
 
     /// A finished recording at once, much faster than pushing it. `done` is called on the main queue.
@@ -74,12 +76,14 @@ final class STT: @unchecked Sendable {
     }
 
     /// The accurate model's text of the recording. Nil when the quick one has to do: the model is not there, the
-    /// recording is long, or it has several languages (the model leaves out the shorter one).
+    /// recording is long, it has several languages (the model leaves out the shorter one), or it is free of noise and the
+    /// user did not ask for the model always: it leaves words out of spontaneous speech.
     private func again(_ quick: String) -> String? {
         let samples = heard
         heard = []
         let language = string(bayon_spoken(handle, &buffer, buffer.count))
-        guard let accurate, !quick.isEmpty, samples.count <= Self.longest, AccurateModel.knows(language) else { return nil }
+        guard let accurate, !quick.isEmpty, samples.count <= Self.longest, AccurateModel.knows(language),
+              always || Noise.isLoud(in: samples) else { return nil }
         do {
             let text = try accurate.transcribe(samples, language: language)
             // much less than the quick model heard: something was left out

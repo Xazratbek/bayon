@@ -28,6 +28,15 @@ final class AccurateTests: XCTestCase {
         XCTAssertEqual(AccurateFiles.size / 1_000_000, 842)
     }
 
+    func testNoiseIsTheSmallDistanceBetweenWordsAndPauses() {
+        func recording(pause: Float) -> [Float] {
+            (0..<64_000).map { i in sin(Float(i) * 0.3) * (i % 16_000 < 10_000 ? 0.1 : pause) }
+        }
+        XCTAssertFalse(Noise.isLoud(in: recording(pause: 0.001)))
+        XCTAssert(Noise.isLoud(in: recording(pause: 0.04)))
+        XCTAssertFalse(Noise.isLoud(in: []))
+    }
+
     func testChecksum() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data("abc".utf8).write(to: file)

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="208" viewBox="0 0 760 208" role="img" aria-label="Fayl ovozdan necha marta tez o‘giriladi" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="760" height="208" rx="10" fill="#ffffff"/>
+<text x="20" y="32" font-size="17" font-weight="600" fill="#191919">Fayl ovozdan necha marta tez o‘giriladi</text>
+<text x="20" y="53" font-size="13" fill="#666666">O‘rnatilgan model. M2 Pro’dan boshqalari GitHub’ning virtual kompyuterlari.</text>
+<text x="178" y="89.5" font-size="13" text-anchor="end" fill="#191919">Mac, M2 Pro</text>
+<path d="M190 78h496.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-496.0z" fill="#257de0"/>
+<text x="697.0" y="89.5" font-size="12.5" fill="#191919">64×</text>
+<text x="178" y="121.5" font-size="13" text-anchor="end" fill="#191919">Windows, ARM</text>
+<path d="M190 110h449.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-449.1z" fill="#257de0"/>
+<text x="650.1" y="121.5" font-size="12.5" fill="#191919">58×</text>
+<text x="178" y="153.5" font-size="13" text-anchor="end" fill="#191919">Windows, x64</text>
+<path d="M190 142h206.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-206.9z" fill="#257de0"/>
+<text x="407.9" y="153.5" font-size="12.5" fill="#191919">27×</text>
+<text x="178" y="185.5" font-size="13" text-anchor="end" fill="#191919">Mac, Intel</text>
+<path d="M190 174h128.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-128.8z" fill="#257de0"/>
+<text x="329.8" y="185.5" font-size="12.5" fill="#191919">17×</text>
+<path d="M190 72V196" stroke="#d9d9d9"/></svg>

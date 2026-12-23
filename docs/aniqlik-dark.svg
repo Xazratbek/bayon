@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="392" viewBox="0 0 760 392" role="img" aria-label="Xato yozilgan so‘zlar" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="760" height="392" rx="10" fill="#191919"/>
+<text x="20" y="32" font-size="17" font-weight="600" fill="#efefef">Xato yozilgan so‘zlar</text>
+<text x="20" y="53" font-size="13" fill="#9c9c9c">100 ta so‘zdan nechtasi xato. Kamroq bo‘lsa yaxshi.</text>
+<rect x="190" y="69" width="12" height="12" rx="3" fill="#338ced"/>
+<text x="208" y="80" font-size="13" fill="#efefef">O‘rnatilgan model</text>
+<rect x="359.8" y="69" width="12" height="12" rx="3" fill="#e76624"/>
+<text x="377.8" y="80" font-size="13" fill="#efefef">Aniqroq model (Mac, ixtiyoriy)</text>
+<text x="178" y="121.5" font-size="13" text-anchor="end" fill="#efefef">Ovoz chiqarib o‘qish</text>
+<path d="M190 102h247.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-247.2z" fill="#338ced"/>
+<text x="448.2" y="113.5" font-size="12.5" fill="#efefef">10.7</text>
+<path d="M190 118h174.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-174.4z" fill="#e76624"/>
+<text x="375.4" y="129.5" font-size="12.5" fill="#efefef">7.6</text>
+<text x="178" y="169.5" font-size="13" text-anchor="end" fill="#efefef">Viloyat shevalari</text>
+<path d="M190 150h233.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-233.1z" fill="#338ced"/>
+<text x="434.1" y="161.5" font-size="12.5" fill="#efefef">10.1</text>
+<path d="M190 166h148.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-148.6z" fill="#e76624"/>
+<text x="349.6" y="177.5" font-size="12.5" fill="#efefef">6.5</text>
+<text x="178" y="217.5" font-size="13" text-anchor="end" fill="#efefef">Erkin suhbat</text>
+<path d="M190 198h284.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-284.7z" fill="#338ced"/>
+<text x="485.7" y="209.5" font-size="12.5" fill="#efefef">12.3</text>
+<path d="M190 214h477.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-477.2z" fill="#e76624"/>
+<text x="678.2" y="225.5" font-size="12.5" fill="#efefef">20.5</text>
+<text x="178" y="265.5" font-size="13" text-anchor="end" fill="#efefef">Ovozli xabarlar</text>
+<path d="M190 246h456.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-456.1z" fill="#338ced"/>
+<text x="657.1" y="257.5" font-size="12.5" fill="#efefef">19.6</text>
+<path d="M190 262h474.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-474.9z" fill="#e76624"/>
+<text x="675.9" y="273.5" font-size="12.5" fill="#efefef">20.4</text>
+<text x="178" y="313.5" font-size="13" text-anchor="end" fill="#efefef">Kafe shovqini</text>
+<path d="M190 294h496.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-496.0z" fill="#338ced"/>
+<text x="697.0" y="305.5" font-size="12.5" fill="#efefef">21.3</text>
+<path d="M190 310h315.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-315.2z" fill="#e76624"/>
+<text x="516.2" y="321.5" font-size="12.5" fill="#efefef">13.6</text>
+<text x="178" y="361.5" font-size="13" text-anchor="end" fill="#efefef">Gavjum maydon</text>
+<path d="M190 342h388.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-388.0z" fill="#338ced"/>
+<text x="589.0" y="353.5" font-size="12.5" fill="#efefef">16.7</text>
+<path d="M190 358h256.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-256.6z" fill="#e76624"/>
+<text x="457.6" y="369.5" font-size="12.5" fill="#efefef">11.1</text>
+<path d="M190 96V380" stroke="#3a3a3a"/></svg>

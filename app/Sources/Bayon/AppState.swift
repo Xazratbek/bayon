@@ -109,7 +109,7 @@ final class AppState: ObservableObject {
         dictation?.setWords(UserDefaults.standard.string(forKey: WordsPane.key) ?? "")
     }
 
-    private func applyAccurate() { dictation?.setAccurate(accurate.model) }
+    private func applyAccurate() { dictation?.setAccurate(accurate.model, always: accurate.always) }
 
     /// The local server was turned on or off in the settings.
     func applyServer() {
