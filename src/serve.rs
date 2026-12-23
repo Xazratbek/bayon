@@ -10,7 +10,8 @@ use std::net::{TcpListener, TcpStream};
 use std::time::Instant;
 
 use uzstt::alphabet::Alphabet;
-use uzstt::engine::{Engine, Output, transcribe};
+use uzstt::dictionary::Dictionary;
+use uzstt::engine::recognize;
 use uzstt::models::Models;
 use uzstt::resample::Resampler;
 
@@ -25,6 +26,7 @@ pub fn run(
     lang: Option<&'static str>,
     port: u16,
     alphabet: Alphabet,
+    dictionary: &Dictionary,
 ) -> Result<(), String> {
     let listener =
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
@@ -34,7 +36,7 @@ pub fn run(
     );
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        if let Err(e) = handle(stream, models, lang, alphabet) {
+        if let Err(e) = handle(stream, models, lang, alphabet, dictionary) {
             eprintln!("so‘rov: {e}");
         }
     }
@@ -46,6 +48,7 @@ fn handle(
     models: &Models,
     lang: Option<&'static str>,
     alphabet: Alphabet,
+    dictionary: &Dictionary,
 ) -> Result<(), String> {
     stream
         .set_read_timeout(Some(std::time::Duration::from_secs(30)))
@@ -110,51 +113,16 @@ fn handle(
     };
 
     let t0 = Instant::now();
-    let text = alphabet.write(&recognize(models, lang, &samples, rate));
+    let mut resampler = Resampler::new(rate, SR);
+    let mut speech = resampler.push(&samples);
+    speech.extend(resampler.flush());
+    let text = recognize(models, lang, &speech, dictionary, alphabet);
     eprintln!(
         "{:.2} s audio -> {} ms",
         samples.len() as f32 / rate as f32,
         t0.elapsed().as_millis()
     );
     reply(&mut stream, 200, &format!("{{\"text\":{}}}", json(&text)))
-}
-
-/// The whole clip: every final piece of text, joined.
-fn recognize(models: &Models, lang: Option<&'static str>, samples: &[f32], rate: u32) -> String {
-    let mut resampler = Resampler::new(rate, SR);
-    if let Some(lang) = lang {
-        let mut audio = resampler.push(samples);
-        audio.extend(resampler.flush());
-        let mut said = Vec::new();
-        let _ = transcribe(models, lang, &audio, |o| {
-            if let Output::Commit(t, _, _) = o {
-                said.push(t.trim().to_string());
-            }
-            Ok(())
-        });
-        return said.join(" ");
-    }
-    let mut engine = Engine::new(models, lang);
-    let mut out = Vec::new();
-    let mut said: Vec<String> = Vec::new();
-    let mut take = |out: &mut Vec<Output>| {
-        for o in out.drain(..) {
-            if let Output::Commit(t, _, _) = o {
-                let t = t.trim().to_string();
-                if !t.is_empty() {
-                    said.push(t);
-                }
-            }
-        }
-    };
-    for chunk in samples.chunks((rate as usize / 10).max(1)) {
-        engine.push(&resampler.push(chunk), &mut out);
-        take(&mut out);
-    }
-    engine.push(&resampler.flush(), &mut out);
-    engine.finish(&mut out);
-    take(&mut out);
-    said.join(" ")
 }
 
 /// The bytes of the multipart part named `file`.

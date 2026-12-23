@@ -1,5 +1,13 @@
 //! VAD -> utterances -> language ID -> TinyASR session.
 
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
+
+use crate::alphabet::Alphabet;
+use crate::dictionary::Dictionary;
+use crate::level::{Leveler, gain_of};
 use crate::models::{Models, script};
 use crate::segment::{CHUNK, Segmenter, Step};
 
@@ -11,6 +19,9 @@ const LID_SPEECH: f32 = 1.6;
 /// Below this much speech or this probability the previous utterance's language is kept.
 const LID_MIN_SPEECH: f32 = 0.8;
 const LID_MIN_PROB: f32 = 0.5;
+/// While somebody speaks only about this much of the newest audio is recognized again (s); the final text still comes
+/// from the whole sentence.
+const LIVE_WINDOW: f32 = 6.0;
 /// Silence put before each utterance (0.5 s).
 const LEAD: usize = 8_000;
 
@@ -42,9 +53,11 @@ enum State<'m> {
 
 pub struct Engine<'m> {
     models: &'m Models,
+    words: Dictionary,
     forced: Option<&'static str>,
     previous: Option<&'static str>,
     segmenter: Segmenter,
+    leveler: Leveler,
     vad_state: tinyasr::VadState,
     state: State<'m>,
     rest: Vec<f32>,
@@ -58,9 +71,11 @@ impl<'m> Engine<'m> {
     pub fn new(models: &'m Models, forced: Option<&'static str>) -> Engine<'m> {
         Engine {
             models,
+            words: Dictionary::default(),
             forced,
             previous: None,
             segmenter: Segmenter::default(),
+            leveler: Leveler::default(),
             vad_state: tinyasr::VadState::new(),
             state: State::Idle,
             rest: Vec::new(),
@@ -69,11 +84,18 @@ impl<'m> Engine<'m> {
         }
     }
 
+    /// The user's names and terms, put into the text where it sounds like them.
+    pub fn with_words(mut self, words: &Dictionary) -> Engine<'m> {
+        self.words = words.clone();
+        self
+    }
+
     /// Feed 16 kHz mono audio of any length.
     pub fn push(&mut self, audio: &[f32], out: &mut Vec<Output>) {
         self.rest.extend_from_slice(audio);
         let whole = self.rest.len() / CHUNK * CHUNK;
-        let chunks: Vec<f32> = self.rest.drain(..whole).collect();
+        let mut chunks: Vec<f32> = self.rest.drain(..whole).collect();
+        self.leveler.apply(&mut chunks);
         for chunk in chunks.chunks_exact(CHUNK) {
             self.chunk(chunk, out);
         }
@@ -147,6 +169,9 @@ impl<'m> Engine<'m> {
             // real clock: re-decodes are paced by measured time, so partials refresh fast
             clock: Some(Box::new(clock_secs)),
             decode_rtf: 0.03,
+            // the key was let go, or the segmenter heard the end: no need to ask the model whether the speaker is done
+            ends_turn: true,
+            live_window: LIVE_WINDOW,
             ..Default::default()
         };
         let mut session = Box::new(tinyasr::Session::new(asr, &[code], options));
@@ -162,7 +187,7 @@ impl<'m> Engine<'m> {
         let Some(lid) = &self.models.lid else {
             return (self.previous.unwrap_or(LANGS[0]), Vec::new());
         };
-        let probs = lid.predict(audio, tinylid::Mode::Fast);
+        let probs = lid.predict(audio, tinyasr::lid::Mode::Fast);
         let top = lid.top(&lid.restrict(&probs, LANGS), LANGS.len());
         let candidates: Vec<(String, f32)> = top
             .iter()
@@ -189,10 +214,10 @@ impl<'m> Engine<'m> {
                 tinyasr::Event::Partial { open, tail } => {
                     let mut words = open;
                     words.extend(tail);
-                    out.push(Output::Partial(join(&words)));
+                    out.push(Output::Partial(self.words.correct(&join(&words))));
                 }
                 tinyasr::Event::Commit(words) => {
-                    let text = join(&words);
+                    let text = self.words.correct(&join(&words));
                     if let (Some(first), Some(last)) = (words.first(), words.last())
                         && !text.trim().is_empty()
                     {
@@ -205,29 +230,168 @@ impl<'m> Engine<'m> {
                     }
                 }
                 tinyasr::Event::Eou { p, .. } => self.segmenter.set_done(p > 0.5),
-                tinyasr::Event::Language(_) => {}
+                // Replace comes only with a paragraph model, which is not loaded
+                tinyasr::Event::Language(_) | tinyasr::Event::Replace(_) => {}
             }
         }
     }
 }
 
 /// A finished recording (16 kHz mono) in one language: only the full-context pass, no live text, so it is much faster
-/// than [`Engine`]. Calls `out` with the `Commit`s in order.
+/// than [`Engine`]. A long one is cut in quiet places and its parts are recognized at the same time. Calls `out` with
+/// the `Commit`s in order, each as soon as everything before it is known.
 pub fn transcribe(
     models: &Models,
     lang: &'static str,
     audio: &[f32],
+    dictionary: &Dictionary,
     mut out: impl FnMut(Output) -> Result<(), String>,
+) -> Result<(), String> {
+    let gain = gain_of(audio);
+    let parts = quiet_cuts(audio);
+    if let [whole] = &parts[..] {
+        return part(models, lang, &audio[whole.clone()], gain, |words| {
+            out(commit(words, dictionary, 0.0))
+        });
+    }
+    let next = AtomicUsize::new(0);
+    // set when `out` failed: the workers stop early
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let (send, receive) = mpsc::channel();
+        for _ in 0..workers().min(parts.len()) {
+            let (send, next, stop, parts) = (send.clone(), &next, &stop, &parts);
+            s.spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(range) = parts.get(i) else { break };
+                    let mut said = Vec::new();
+                    let _ = part(models, lang, &audio[range.clone()], gain, |words| {
+                        said.push(words);
+                        Ok(())
+                    });
+                    if send.send((i, said)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(send);
+        let (mut early, mut due) = (BTreeMap::new(), 0);
+        for (i, said) in receive {
+            early.insert(i, said);
+            while let Some(said) = early.remove(&due) {
+                let offset = parts[due].start as f32 / 16_000.0;
+                for words in said {
+                    let sent = out(commit(words, dictionary, offset));
+                    if sent.is_err() {
+                        stop.store(true, Ordering::Relaxed);
+                        return sent;
+                    }
+                }
+                due += 1;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The text of a finished recording (16 kHz mono) in `alphabet`; `lang` None: picked for every utterance, which is
+/// slower.
+pub fn recognize(
+    models: &Models,
+    lang: Option<&'static str>,
+    audio: &[f32],
+    dictionary: &Dictionary,
+    alphabet: Alphabet,
+) -> String {
+    let mut out = Vec::new();
+    if let Some(lang) = lang {
+        // collecting cannot fail
+        let _ = transcribe(models, lang, audio, dictionary, |o| {
+            out.push(o);
+            Ok(())
+        });
+    } else {
+        let mut engine = Engine::new(models, None).with_words(dictionary);
+        engine.push(audio, &mut out);
+        engine.finish(&mut out);
+    }
+    let (mut said, mut now) = (Vec::new(), lang);
+    for o in out {
+        match o {
+            Output::Language(lang, _) => now = Some(lang),
+            Output::Commit(t, _, _) if !t.trim().is_empty() => {
+                said.push(alphabet.write_in(now, t.trim()));
+            }
+            _ => {}
+        }
+    }
+    said.join(" ")
+}
+
+/// How many parts of a recording at once: about the fast cores of an Apple chip.
+fn workers() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| (n.get() * 6 / 10).clamp(1, 8))
+}
+
+fn part(
+    models: &Models,
+    lang: &'static str,
+    audio: &[f32],
+    gain: f32,
+    mut out: impl FnMut(Vec<tinyasr::Word>) -> Result<(), String>,
 ) -> Result<(), String> {
     let asr = models.asr(lang);
     let code = script(&asr.langs(), lang);
-    let pieces = tinyasr::Transcription::new(asr, audio, &[code], tinyasr::DEFAULT_BEAM);
-    for words in pieces {
-        if let (Some(first), Some(last)) = (words.first(), words.last()) {
-            out(Output::Commit(join(&words), first.start, last.end))?;
+    let mut pieces = tinyasr::Transcription::new(asr, &[code], tinyasr::DEFAULT_BEAM);
+    // a second at a time, so that a long recording is not copied whole
+    for second in audio.chunks(16_000) {
+        let second: Vec<f32> = second.iter().map(|v| (v * gain).clamp(-1.0, 1.0)).collect();
+        pieces.push(&second);
+        for words in pieces.by_ref() {
+            out(words)?;
         }
     }
-    Ok(())
+    pieces.finish();
+    pieces.try_for_each(out)
+}
+
+fn commit(words: Vec<tinyasr::Word>, dictionary: &Dictionary, offset: f32) -> Output {
+    let start = words.first().map_or(0.0, |w| w.start);
+    let end = words.last().map_or(0.0, |w| w.end);
+    Output::Commit(
+        dictionary.correct(&join(&words)),
+        offset + start,
+        offset + end,
+    )
+}
+
+/// Parts of about a minute, cut in the middle of the quietest 0.8 s near each minute.
+fn quiet_cuts(audio: &[f32]) -> Vec<Range<usize>> {
+    const PART: usize = 60 * 16_000;
+    const AROUND: usize = 15 * 16_000;
+    const STEP: usize = 1_600;
+    const QUIET: usize = 8;
+    let (mut parts, mut start) = (Vec::new(), 0);
+    while audio.len() - start > PART + 2 * AROUND {
+        let from = start + PART - AROUND;
+        let levels: Vec<f32> = audio[from..from + 2 * AROUND]
+            .chunks(STEP)
+            .map(|c| c.iter().map(|v| v * v).sum())
+            .collect();
+        let quietest = levels
+            .windows(QUIET)
+            .map(|w| w.iter().sum::<f32>())
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(0, |(i, _)| i);
+        let cut = from + (quietest + QUIET / 2) * STEP;
+        parts.push(start..cut);
+        start = cut;
+    }
+    parts.push(start..audio.len());
+    parts
 }
 
 pub fn known(code: &str) -> Option<&'static str> {
@@ -300,6 +464,23 @@ mod tests {
         assert_eq!(choose(Some(("ru", 0.9)), Some("uz"), 0.3), "uz");
         assert_eq!(choose(Some(("ru", 0.4)), None, 0.3), "ru");
         assert_eq!(choose(None, None, 1.0), "uz");
+    }
+
+    #[test]
+    fn long_recordings_are_cut_where_it_is_quiet() {
+        let minutes = |n: usize| vec![0.1f32; n * 60 * 16_000];
+        assert_eq!(quiet_cuts(&[]).len(), 1);
+        assert_eq!(quiet_cuts(&minutes(1)).len(), 1);
+        let mut audio = minutes(3);
+        audio[55 * 16_000..56 * 16_000].fill(0.0);
+        let parts = quiet_cuts(&audio);
+        assert!(
+            (55 * 16_000..56 * 16_000).contains(&parts[0].end),
+            "{parts:?}"
+        );
+        // nothing lost, nothing twice
+        assert!(parts.windows(2).all(|p| p[0].end == p[1].start));
+        assert_eq!(parts.last().unwrap().end, audio.len());
     }
 
     fn word(text: &str, start: f32, end: f32, join: bool) -> tinyasr::Word {

@@ -1,11 +1,10 @@
 #!/bin/bash
-# Fetches what is not kept in this repository: the two recognition libraries (vendor/) and the models (models/).
+# Fetches what is not kept in this repository: the recognition library (vendor/) and the models (models/).
 # About 110 MB. Safe to run again: only what is missing is fetched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TINYASR=5144cc9dc6251fc6f451d59f3431e1664ab07fc3
-TINYLID=5fea3f090665ecec763589a5b1c5af43595e3e6d
+TINYASR=b96f6cd1c8d98f86b74098f58cad70a89b64b7c6
 
 # fetch <folder> <url> <commit> [paths to leave out or put back, sparse-checkout patterns]
 fetch() {
@@ -29,8 +28,14 @@ mkdir -p vendor models
 fetch vendor/tinyasr https://github.com/dkaraush/tinyasr.git "$TINYASR" \
   '/*' '!/web/' '!/models/*' \
   '/models/uz.tzf.gz' '/models/en-ru-uk.tzf.gz' '/models/silero_vad.onnx.gz' '/models/tinylid.bin.gz'
-fetch vendor/tinylid https://github.com/dkaraush/tinylid.git "$TINYLID"
 
+# our changes to the live session: less work while speaking, the final text at once (see the patch's own text)
+if ! grep -q live_window vendor/tinyasr/src/lib.rs; then
+  git -C vendor/tinyasr apply "$PWD/patches/tinyasr-live.patch"
+fi
+
+# unpacked again when the library changed: a model can come with it
+[ "$(cat models/.version 2>/dev/null || true)" = "$TINYASR" ] || rm -f models/{uz,en-ru-uk,silero-vad,tinylid}.model
 unpack() {
   [ -s "models/$2" ] && return
   gunzip -c "vendor/tinyasr/models/$1" > "models/$2.part"
@@ -40,6 +45,7 @@ unpack uz.tzf.gz uz.model
 unpack en-ru-uk.tzf.gz en-ru-uk.model
 unpack silero_vad.onnx.gz silero-vad.model
 unpack tinylid.bin.gz tinylid.model
+echo "$TINYASR" > models/.version
 
 echo "tayyor:"
 ls -lh models | awk 'NR > 1 { print "  " $5, $9 }'

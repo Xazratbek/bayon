@@ -132,21 +132,23 @@ struct StatusPill: View {
                 .frame(maxWidth: 300, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
                 .contentTransition(.opacity)
-            Button { onStop?() } label: {
-                ZStack {
-                    Circle().fill(LinearGradient(colors: [.white, Color(hex: 0xE6E7EB)], startPoint: .top, endPoint: .bottom))
-                    RoundedRectangle(cornerRadius: h * 0.08, style: .continuous)
-                        .fill(Color(hex: 0x15171E))
-                        .frame(width: h * 0.27, height: h * 0.27)
+            if let onStop {
+                Button(action: onStop) {
+                    ZStack {
+                        Circle().fill(LinearGradient(colors: [.white, Color(hex: 0xE6E7EB)], startPoint: .top, endPoint: .bottom))
+                        RoundedRectangle(cornerRadius: h * 0.08, style: .continuous)
+                            .fill(Color(hex: 0x15171E))
+                            .frame(width: h * 0.27, height: h * 0.27)
+                    }
+                    .frame(width: h * 0.72, height: h * 0.72)
+                    .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                 }
-                .frame(width: h * 0.72, height: h * 0.72)
-                .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+                .buttonStyle(.plain)
+                .accessibilityLabel("To‘xtatish")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("To‘xtatish")
         }
         .padding(.leading, h * 0.42)
-        .padding(.trailing, h * 0.14)
+        .padding(.trailing, onStop == nil ? h * 0.42 : h * 0.14)
         .frame(height: h)
         .background(
             Capsule().fill(LinearGradient(colors: [Color(hex: 0x2A2D35), Color(hex: 0x16181E)], startPoint: .top, endPoint: .bottom))

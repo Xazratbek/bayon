@@ -731,10 +731,6 @@ name = "tinyasr"
 version = "0.1.0"
 
 [[package]]
-name = "tinylid"
-version = "0.1.0"
-
-[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -781,12 +777,11 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "uzstt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "ctrlc",
  "tinyasr",
- "tinylid",
 ]
 
 [[package]]

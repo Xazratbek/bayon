@@ -13,9 +13,27 @@ final class STT: @unchecked Sendable {
 
     deinit { uzstt_close(handle) }
 
+    /// The user's names, one a line; from the next recording on.
+    func setWords(_ lines: String) {
+        queue.async { uzstt_set_words(self.handle, lines) }
+    }
+
+    /// A finished recording at once, much faster than pushing it. `done` is called on the main queue.
+    func transcribe(_ samples: [Float], done: @escaping (String) -> Void) {
+        queue.async {
+            uzstt_set_alphabet(self.handle, Alphabet.chosen.rawValue)
+            let n = samples.withUnsafeBufferPointer {
+                uzstt_transcribe(self.handle, $0.baseAddress, $0.count, &self.buffer, self.buffer.count)
+            }
+            let s = self.string(n)
+            DispatchQueue.main.async { done(s) }
+        }
+    }
+
     func begin() {
         queue.async {
             self.shown = ""
+            uzstt_set_alphabet(self.handle, Alphabet.chosen.rawValue)
             uzstt_begin(self.handle)
         }
     }
@@ -38,8 +56,7 @@ final class STT: @unchecked Sendable {
         }
     }
 
-    /// The engine's text in the alphabet chosen in the settings.
     private func string(_ n: Int) -> String {
-        Alphabet.chosen.write(String(decoding: buffer[0..<n].map { UInt8(bitPattern: $0) }, as: UTF8.self))
+        String(decoding: buffer[0..<n].map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 }

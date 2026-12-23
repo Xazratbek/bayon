@@ -2,7 +2,10 @@
 
 pub mod alphabet;
 pub mod capi;
+mod cyrillic;
+pub mod dictionary;
 pub mod engine;
+pub mod level;
 pub mod models;
 pub mod resample;
 pub mod segment;

@@ -25,6 +25,7 @@ struct SettingsView: View {
             Form {
                 switch tab ?? .general {
                 case .general: GeneralPane(state: state)
+                case .words: WordsPane(state: state)
                 case .permissions: PermissionsPane(state: state)
                 case .about: AboutPane()
                 }

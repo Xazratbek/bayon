@@ -55,6 +55,8 @@ enum AudioFile {
 final class AudioCapture {
     private let engine = AVAudioEngine()
     private var observer: NSObjectProtocol?
+    /// Set by `finish`: the recording ends once audio up to this host time has come.
+    private var ending: (at: UInt64, done: () -> Void)?
     var onSamples: (([Float]) -> Void)?
     var onLevel: ((Float) -> Void)?
 
@@ -78,7 +80,7 @@ final class AudioCapture {
         let inFormat = input.outputFormat(forBus: 0)
         guard let converter = To16k(from: inFormat) else { throw AudioError(message: "mikrofon formati mos emas") }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 512, format: inFormat) { [weak self] buf, _ in
+        input.installTap(onBus: 0, bufferSize: 512, format: inFormat) { [weak self] buf, when in
             guard let self else { return }
             let samples = converter.convert(buf)
             guard !samples.isEmpty else { return }
@@ -90,12 +92,29 @@ final class AudioCapture {
             let level = max(0, min(1, (db + 50) / 40))
             self.onLevel?(level)
             self.onSamples?(samples)
+            let end = when.hostTime + AVAudioTime.hostTime(forSeconds: Double(buf.frameLength) / inFormat.sampleRate)
+            DispatchQueue.main.async { self.heard(until: end) }
         }
         engine.prepare()
         try engine.start()
     }
 
+    /// Ends the recording at this moment. The microphone hands its sound over in pieces of about 0.1 s, so the last word
+    /// is still on its way when the key is let go: `done` is called when it has arrived (at most 0.2 s later).
+    func finish(_ done: @escaping () -> Void) {
+        ending = (mach_absolute_time(), done)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.heard(until: .max) }
+    }
+
+    private func heard(until time: UInt64) {
+        guard let ending, time >= ending.at else { return }
+        self.ending = nil
+        stop()
+        ending.done()
+    }
+
     func stop() {
+        ending = nil
         if let o = observer { NotificationCenter.default.removeObserver(o) }
         observer = nil
         engine.inputNode.removeTap(onBus: 0)

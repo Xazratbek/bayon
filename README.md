@@ -1,6 +1,6 @@
 # UzSTT
 
-Mac uchun oflayn o‘zbekcha nutqni matnga aylantirgich. **Option** tugmasini bosib turing, gapiring, qo‘yib yuboring: matn kursor turgan joyga yoziladi. Internet, hisob va API kalit kerak emas, ovoz Mac’dan chiqmaydi.
+Mac uchun oflayn o‘zbekcha nutqni matnga aylantirgich. **Option** tugmasini bosib turing, gapiring, qo‘yib yuboring: matn kursor turgan joyga yoziladi. Eski lotin, yangi lotin yoki kirill alifbosida, xohlasangiz gapirayotganingizda jonli. Internet, hisob va API kalit kerak emas, ovoz Mac’dan chiqmaydi.
 
 Ikki qismi bor, ikkalasi bitta Rust dvigatelida ishlaydi:
 
@@ -9,22 +9,42 @@ Ikki qismi bor, ikkalasi bitta Rust dvigatelida ishlaydi:
 
 O‘zbekchadan tashqari ingliz, rus va ukrain tillarini ham taniydi.
 
-## Aniqlik
+## Aniqlik va tezlik
 
-Google FLEURS to‘plamining o‘zbekcha `dev` qismi, 363 yozuv, 70 daqiqa (fayl rejimi):
+So‘z xatosi (WER), Google FLEURS to‘plamining o‘zbekcha `test` qismi. Sozlashda bu yozuvlar ishlatilmagan.
 
-| | Xato |
-|---|---|
-| So‘zlar (WER) | 9.8% |
-| Harflar (CER) | 2.6% |
+| Nutq | Yozuvlar | 0.1 | 0.2 |
+|---|---|---|---|
+| Fayl, odatdagi balandlik | 172 | 10.6% | 10.5% |
+| Fayl, 35 dB past ovoz | 172 | 17.7% | 10.8% |
+| Fayl, 45 dB past ovoz | 172 | 47.5% | 10.8% |
+| Jonli diktovka | 61 | 10.0% | 9.9% |
 
-Jonli diktovka rejimi shu to‘plamning 90 yozuvida o‘lchandi: 9.1% (fayl rejimi o‘sha 90 tasida 9.6%).
+Harflar bo‘yicha xato (CER) odatdagi balandlikda 2.9%.
 
-Bu diktor o‘qigan toza nutq. Erkin suhbat, shovqin va shevada xato ko‘proq bo‘ladi, u o‘lchanmagan. O‘zingiz tekshirish uchun: [Aniqlikni o‘lchash](#aniqlikni-olchash).
+Tezlik, M2 Pro’da, `dev` qismidagi yozuvlarda:
+
+| | 0.1 | 0.2 |
+|---|---|---|
+| Yakuniy matn, qisqa jimlikdan keyin qo‘yib yuborilsa | 238 ms | 15 ms |
+| Yakuniy matn, gap tugashi bilan qo‘yib yuborilsa | 220 ms | 130 ms |
+| 12 daqiqalik yozuv | 12 s | 3.5 s |
+
+Bu diktor o‘qigan toza nutq. Erkin suhbat va sheva o‘lchanmagan, ularda xato ko‘proq bo‘ladi. Shovqin ham xatoni oshiradi: shovqin nutqdan 10 dB past bo‘lsa, 17%. O‘zingiz tekshirish uchun: [Aniqlikni o‘lchash](#aniqlikni-olchash).
 
 ## O‘rnatish
 
-Hozircha manbadan yig‘iladi. Kerak bo‘ladi:
+### Tayyor ilova
+
+1. [Releases](https://github.com/Xazratbek/uzbek-stt/releases/latest) sahifasidan `UzSTT.dmg` ni yuklang, oching va UzSTT’ni Applications papkasiga torting.
+2. Ilovada Apple Developer ID imzosi yo‘q, shuning uchun macOS birinchi ochishda to‘xtatadi. **Tizim sozlamalari → Maxfiylik va xavfsizlik → Baribir ochish** ni bosing.
+3. Ilova so‘ragan ruxsatlarni bering (pastda).
+
+Apple Silicon Mac va macOS 14 yoki yangirog‘i kerak. Yangi versiya chiqsa, ilova o‘zi taklif qiladi. Yangilangandan keyin macOS ruxsatlarni qayta so‘rashi mumkin.
+
+### Manbadan yig‘ish
+
+Kerak bo‘ladi:
 
 - Apple Silicon Mac, macOS 14 yoki yangiroq
 - Xcode 26 yoki yangiroq
@@ -54,16 +74,41 @@ O‘zingiz yig‘gan ilova vaqtinchalik (ad hoc) imzo oladi, shuning uchun har q
 
 ## Ilovadan foydalanish
 
-- **Option**’ni bosib turib gapiring, qo‘yib yuborsangiz matn yoziladi. Ekran tepasida jonli matn ko‘rinadi.
-- Gapirayotganda boshqa tugma bosilsa, yozish bekor bo‘ladi. Option bilan ishlaydigan odatiy qisqartmalar buzilmaydi.
-- Matn bufer orqali kiritiladi, keyin buferdagi eski narsangiz qaytariladi.
+Option bilan ishlaydigan odatiy qisqartmalar buzilmaydi: Option boshqa tugma bilan bosilsa, ilova aralashmaydi. Quyidagilar sozlamalarda ham, menyu qatoridagi belgida ham tanlanadi.
 
-Sozlamalarda:
+**Gapirish usuli**
 
-- **Gapirish tili:** o‘zbekcha, inglizcha, ruscha, ukraincha yoki avto. Til tanlansa matn darrov chiqadi, avto rejimda birinchi 1.6 soniyada til aniqlanadi.
-- **Alifbo:** eski lotin (sh, ch, o', g') yoki yangi lotin (ş, ç, ö, ğ).
-- Matnni kiritish yoki faqat buferga nusxalash, jonli matn, boshlanish tovushi, Mac yonganda ochish.
-- **Lokal server:** boshqa ilovalar uchun, pastda yozilgan. Odatda o‘chiq.
+| Usul | Qanday |
+|---|---|
+| Bosib turib | Option’ni bosib turib gapirasiz, qo‘yib yuborsangiz tugaydi |
+| Bosib qo‘yib | Option’ni bir marta bosib qo‘yasiz va gapirasiz, yana bossangiz tugaydi, Esc bekor qiladi |
+
+**Matn qayerga chiqadi**
+
+| Rejim | Nima bo‘ladi |
+|---|---|
+| Gapirib bo‘lgach | matn kursor turgan joyga birdaniga kiritiladi |
+| Jonli | so‘zlar gapirayotganingizda kursor turgan joyga yoziladi va gap davomida to‘g‘rilanib boradi |
+| Avval ko‘rsatib | matn ekrandagi katakda chiqadi, uni tuzatishingiz mumkin; ✓ yoki Enter kiritadi, Esc bekor qiladi, yana gapirsangiz davomiga qo‘shiladi |
+| Faqat bufer | matn nusxalanadi, ⌘V bilan o‘zingiz qo‘yasiz |
+
+Jonli rejimda tugma yoki sichqoncha bosilsa yoki boshqa ilovaga o‘tilsa, yozish o‘sha joyda to‘xtaydi va to‘liq matn buferga nusxalanadi.
+
+**Alifbo** (faqat o‘zbekcha matn uchun)
+
+| | Misol |
+|---|---|
+| Eski lotin | O'zbekiston, shahar, choy, tog' |
+| Yangi lotin | Özbekiston, şahar, çoy, toğ |
+| Kirill | Ўзбекистон, шаҳар, чой, тоғ |
+
+Kirillda `ц`, `ь` kabi harflar o‘zlashma so‘zlar ro‘yxatidan olinadi: konsert → концерт, oktabr → октябрь, oktabrda → октябрда. Facebook, Windows kabi nomlar va XX kabi rim raqamlari lotinda qoladi.
+
+**Lug‘at**
+
+Sozlamalar → Lug‘at bo‘limiga ism, joy va mahsulot nomlarini har qatorda bittadan yozing. Shunga o‘xshab eshitilgan so‘z siz yozgandek chiqadi, qo‘shimchalari saqlanadi: “Manela shahrida” → “Manila shahrida”. Nomni qo‘shimchasiz yozing. Oddiy so‘zlarni qo‘shmang, ularga o‘xshash so‘zlar almashib ketadi.
+
+Boshqa sozlamalar: gapirish tili (tanlansa matn darrov chiqadi, avto rejimda birinchi 1.6 soniyada til aniqlanadi), jonli matnni ko‘rsatish, boshlanish tovushi, Mac yonganda ochish, boshqa ilovalar uchun lokal server.
 
 ## Terminal
 
@@ -76,6 +121,8 @@ target/release/uzstt                  # til har gapda avtomatik aniqlanadi
 target/release/uzstt uz -f yozuv.wav  # WAV fayl
 target/release/uzstt uz -f yozuv.wav -t -o matn.txt   # vaqtlari bilan, faylga ham
 target/release/uzstt uz | tee matn.txt                # stdout’da faqat yakuniy matn
+target/release/uzstt uz -a kirill                     # alifbo: eski, yangi yoki kirill
+target/release/uzstt uz -f yozuv.wav -l ismlar.txt    # o‘z ism va atamalaringiz
 ```
 
 Barcha sozlamalar: `uzstt --help`. WAV bo‘lmagan faylni avval aylantiring:
@@ -107,12 +154,22 @@ Fayl WAV bo‘lishi kerak, 50 MB gacha. Parol yo‘q: shu Mac’dagi istalgan da
 mikrofon → Silero VAD (gap qayerda) → TinyLID (qaysi til) → TinyASR (matn) → kursor
 ```
 
+Tezlik va aniqlik uchun kutubxona ustiga qo‘shilganlar:
+
+- Gapirayotganda butun gap emas, oxirgi 6 soniyasi qayta aniqlanadi. Yakuniy matn baribir butun gapdan olinadi.
+- Gapdan keyingi qisqa jimlikdayoq yakuniy matn tayyorlab qo‘yiladi, tugma qo‘yib yuborilganda qayta hisoblanmaydi.
+- Uzun yozuv jim joylaridan bir daqiqalik bo‘laklarga bo‘linib, bir vaqtda aniqlanadi.
+- Past ovoz avtomatik ko‘tariladi (`src/level.rs`).
+
+Birinchi ikkitasi tinyasr’ga o‘zgartirish: `patches/tinyasr-live.patch`, uni `scripts/setup.sh` qo‘yadi.
+
 Til tanlangan bo‘lsa, TinyLID bosqichi tashlab ketiladi. Gapirayotganda matn qayta-qayta aniqlashtiriladi, shuning uchun oxirgi so‘zlar o‘zgarib turishi mumkin.
 
 | Papka | Ichida |
 |---|---|
 | `src/` | Rust dvigateli, terminal dasturi, ilova uchun C API (`capi.rs`) |
 | `app/` | macOS ilovasi (Swift, SwiftPM) |
+| `patches/` | tinyasr’ga o‘zgartirish |
 | `scripts/` | yuklash va reliz skriptlari |
 | `examples/bench.rs` | aniqlikni o‘lchash |
 
@@ -132,11 +189,11 @@ scripts/fleurs.sh                     # 0.2 GB nutq to‘plami, bench/data ga
 cargo run --release --example bench -- bench/data/dev.tsv bench/data/dev
 ```
 
-`--live` diktovkadagi kabi jonli rejimni, `--show` har bir xatoni ko‘rsatadi.
+`--live` diktovkadagi kabi jonli rejimni, `--gain -35` past ovozni, `--noise 20` shovqinni, `--cut` tugma darhol qo‘yib yuborilishini, `--show` har bir xatoni ko‘rsatadi.
 
 ### Reliz chiqarish
 
-1. Bir marta: `app/build.sh` dan keyin `app/.build/artifacts/sparkle/Sparkle/bin/generate_keys` ni ishga tushiring. Ochiq kalit va GitHub’dagi repo nomini `app/release.conf` ga yozing. Maxfiy kalit Keychain’da qoladi, uni repoga qo‘ymang.
+1. O‘z nusxangiz uchun bir marta: `app/build.sh` dan keyin `app/.build/artifacts/sparkle/Sparkle/bin/generate_keys` ni ishga tushiring. Ochiq kalit va GitHub’dagi repo nomini `app/release.conf` ga yozing. Maxfiy kalit Keychain’da qoladi, uni repoga qo‘ymang.
 2. `app/Info.plist` da `CFBundleShortVersionString` va `CFBundleVersion` ni oshiring, commit qiling.
 3. `scripts/release.sh` faqat DMG yasaydi (`brew install create-dmg` kerak). `scripts/release.sh --publish yangiliklar.md` uni GitHub Releases’ga qo‘yadi va `appcast.xml` ni yangilaydi: o‘rnatilgan ilovalar yangi versiyani shundan biladi.
 
@@ -153,8 +210,8 @@ Boshqa Mac’larda ogohlantirishsiz ochilishi uchun Apple Developer ID imzosi va
 
 GPL-3.0-or-later, matni [LICENSE](LICENSE) faylida.
 
-- [tinyasr](https://github.com/dkaraush/tinyasr) — tanib olish kutubxonasi va modellar, GPL-3.0-or-later. O‘zbekcha model [kotib.ai](https://kotib.ai) bilan birga o‘qitilgan. Modellar asosan [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0) da o‘qitilgan.
-- [tinylid](https://github.com/dkaraush/tinylid) — tilni aniqlash.
+- [tinyasr](https://github.com/dkaraush/tinyasr) — nutqni va tilni (TinyLID) aniqlash kutubxonasi va modellari, GPL-3.0-or-later. Bu Telegram’ning ochiq loyihasi ([Hugging Face’da](https://huggingface.co/TelegramMessenger/TinyASR)); modellar shu ochiq repodan yuklanadi, Telegram ilovasining ichidan olingan fayl yo‘q. O‘zbekcha model [kotib.ai](https://kotib.ai) bilan birga o‘qitilgan. Modellar asosan [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0) da o‘qitilgan.
+- [lotin-kirill](https://github.com/diyorbek/lotin-kirill) — kirillda alohida yoziladigan so‘zlar ro‘yxatining asosi, MIT.
 - [Silero VAD](https://github.com/snakers4/silero-vad) — nutqni jimlikdan ajratish, MIT.
 - [Sparkle](https://github.com/sparkle-project/Sparkle) — ilovani yangilash, MIT.
 - [FLEURS](https://huggingface.co/datasets/google/fleurs) — sinov nutqi, CC BY 4.0.

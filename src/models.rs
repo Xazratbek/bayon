@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 pub struct Models {
     pub vad: tinyasr::Vad,
     /// Only when the language is not forced.
-    pub lid: Option<tinylid::Model>,
+    pub lid: Option<tinyasr::lid::Model>,
     slavic: Option<tinyasr::Models>,
     uzbek: Option<tinyasr::Models>,
 }
@@ -45,7 +45,7 @@ impl Models {
             lid: match forced {
                 Some(_) => None,
                 None => Some(
-                    tinylid::Model::from_bytes(&read(dir, "tinylid")?)
+                    tinyasr::lid::Model::from_bytes(&read(dir, "tinylid")?)
                         .map_err(|e| format!("tinylid: {e}"))?,
                 ),
             },

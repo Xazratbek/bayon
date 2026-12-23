@@ -6,7 +6,7 @@ mod mic;
 mod serve;
 mod wav;
 
-use uzstt::{alphabet::Alphabet, engine, models, resample};
+use uzstt::{alphabet::Alphabet, dictionary::Dictionary, engine, models, resample};
 
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};
@@ -59,6 +59,13 @@ fn run() -> Result<(), String> {
         None => None,
     };
 
+    let dictionary = match &args.dictionary {
+        Some(path) => Dictionary::from_lines(
+            &std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?,
+        ),
+        None => Dictionary::default(),
+    };
+
     let dir = models::find_dir(args.models)?;
     eprintln!("modellar: {} — yuklanmoqda…", dir.display());
     let models = models::Models::load(&dir, args.lang)?;
@@ -67,14 +74,15 @@ fn run() -> Result<(), String> {
     }
 
     if let Some(port) = args.serve {
-        return serve::run(&models, args.lang, port, args.alphabet);
+        return serve::run(&models, args.lang, port, args.alphabet, &dictionary);
     }
 
-    let mut engine = Engine::new(&models, args.lang);
+    let mut engine = Engine::new(&models, args.lang).with_words(&dictionary);
     let mut printer = Printer {
         log,
         timestamps: args.timestamps,
         alphabet: args.alphabet,
+        lang: args.lang,
         live: io::stderr().is_terminal(),
     };
     let mut out = Vec::new();
@@ -84,7 +92,9 @@ fn run() -> Result<(), String> {
         if let Some(lang) = args.lang {
             let mut audio = resampler.push(&samples);
             audio.extend(resampler.flush());
-            return transcribe(&models, lang, &audio, |o| printer.print(&mut vec![o]));
+            return transcribe(&models, lang, &audio, &dictionary, |o| {
+                printer.print(&mut vec![o])
+            });
         }
         // the language is picked for every utterance
         for chunk in samples.chunks(rate as usize / 10) {
@@ -131,6 +141,8 @@ struct Printer {
     log: Option<File>,
     timestamps: bool,
     alphabet: Alphabet,
+    /// Language of the utterance being printed.
+    lang: Option<&'static str>,
     /// stderr is a terminal: show the words as they come.
     live: bool,
 }
@@ -141,6 +153,7 @@ impl Printer {
             match o {
                 Output::Language(lang, candidates) => {
                     self.clear();
+                    self.lang = Some(lang);
                     if candidates.is_empty() {
                         continue;
                     }
@@ -152,7 +165,7 @@ impl Printer {
                 }
                 Output::Partial(text) => {
                     if self.live && !text.trim().is_empty() {
-                        let text = self.alphabet.write(&text);
+                        let text = self.alphabet.write_in(self.lang, &text);
                         let width = std::env::var("COLUMNS")
                             .ok()
                             .and_then(|c| c.parse().ok())
@@ -167,7 +180,7 @@ impl Printer {
                 Output::Words(_) => {}
                 Output::Commit(text, start, end) => {
                     self.clear();
-                    let text = self.alphabet.write(&text);
+                    let text = self.alphabet.write_in(self.lang, &text);
                     let line = if self.timestamps {
                         format!("[{} – {}] {text}", clock(start), clock(end))
                     } else {

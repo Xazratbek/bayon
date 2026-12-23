@@ -31,7 +31,8 @@ struct OverlayView: View {
     private var label: String {
         switch state.phase {
         case .recording: "Yozyapman"
-        case .idle: "Tayyor"
+        case .idle: state.notice ?? "Tayyor"
+        case .review: "Tekshiring"
         default: "Tayyorlanmoqda"
         }
     }
@@ -41,12 +42,63 @@ struct OverlayView: View {
         let live = recording
         return CompanionStack(mode: state.phase == .finishing ? .thinking : .listening, label: label,
                               level: { live ? min(1, meter.value * 3) : 0 },
-                              onStop: { state.endRecording(insert: true) }) {
-            if state.liveText, !state.text.isEmpty {
+                              onStop: recording ? { state.endRecording(insert: true) } : nil) {
+            if state.phase == .review {
+                ReviewCard(state: state)
+            } else if state.showsText, !state.text.isEmpty {
                 CompanionCard {
                     Text(state.text).lineLimit(3).truncationMode(.head)
                 }
             }
         }
+    }
+}
+
+/// The words before they go into the field: they can be corrected here. ✓ or Return puts them in, ✕ or Escape
+/// throws them away.
+private struct ReviewCard: View {
+    @ObservedObject var state: AppState
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        CompanionCard {
+            VStack(spacing: 10) {
+                TextEditor(text: $state.text)
+                    .scrollContentBackground(.hidden)
+                    .focused($editing)
+                    .frame(width: 400)
+                    .frame(minHeight: 40, maxHeight: 130)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Aytilgan matn")
+                    .onKeyPress(keys: [.return], phases: .down) { press in
+                        // Shift+Return is a new line
+                        if press.modifiers.contains(.shift) { return .ignored }
+                        state.acceptReview()
+                        return .handled
+                    }
+                HStack(spacing: 10) {
+                    Text("Yana gapirsangiz, davomiga qo‘shiladi")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    Spacer()
+                    button("xmark", "Bekor qilish", .white.opacity(0.14)) { state.dropReview() }
+                        .keyboardShortcut(.cancelAction)
+                    button("checkmark", "Kiritish", Color(hex: 0x3D82EF)) { state.acceptReview() }
+                }
+            }
+            .multilineTextAlignment(.leading)
+        }
+        .onAppear { editing = true }
+    }
+
+    private func button(_ symbol: String, _ label: String, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .bold))
+                .frame(width: 46, height: 30)
+                .background(Capsule().fill(color))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
     }
 }

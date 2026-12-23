@@ -90,9 +90,8 @@ final class LocalSTTServer: @unchecked Sendable {
         queue.async {
             self.busy.wait()
             let t0 = Date()
-            rec.begin()
-            rec.push(samples) { _ in }
-            rec.end { text in
+            rec.setWords(UserDefaults.standard.string(forKey: WordsPane.key) ?? "")
+            rec.transcribe(samples) { text in
                 self.busy.signal()
                 Log.write(String(format: "stt server: %.1f s of audio in %.0f ms", Double(samples.count) / 16_000, Date().timeIntervalSince(t0) * 1000))
                 done(text)

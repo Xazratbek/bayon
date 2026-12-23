@@ -14,7 +14,8 @@ Ishlatish: uzstt [TIL] [sozlamalar]
   -f, --file WAV      mikrofon o‘rniga WAV fayl
   -o, --output FAYL   yakuniy matnni faylga ham qo‘shib yozish
   -t, --timestamps    har qator oldida vaqt
-  -y, --yangi         yangi lotin alifbosi: ş ç ö ğ (odatda: sh ch o' g')
+  -a, --alifbo NOM    eski (sh ch o' g', odatda) | yangi (ş ç ö ğ) | kirill (ш ч ў ғ)
+  -l, --lugat FAYL    o‘z ism va atamalaringiz, har qatorda bittadan
   -d, --device NOM    mikrofon (nomining bir qismi)
       --list-devices  mikrofonlar ro‘yxati
   -m, --models PAPKA  model fayllari (yoki UZSTT_MODELS)
@@ -32,6 +33,7 @@ pub struct Args {
     pub models: Option<PathBuf>,
     pub timestamps: bool,
     pub alphabet: Alphabet,
+    pub dictionary: Option<PathBuf>,
     pub serve: Option<u16>,
     pub list_devices: bool,
     pub help: bool,
@@ -48,7 +50,13 @@ pub fn parse(argv: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "-d" | "--device" => args.device = Some(value()?),
             "-m" | "--models" => args.models = Some(value()?.into()),
             "-t" | "--timestamps" => args.timestamps = true,
+            "-a" | "--alifbo" => {
+                args.alphabet = Alphabet::named(&value()?.to_lowercase())
+                    .ok_or("--alifbo: eski | yangi | kirill")?
+            }
+            // the switch of version 0.1
             "-y" | "--yangi" => args.alphabet = Alphabet::New,
+            "-l" | "--lugat" => args.dictionary = Some(value()?.into()),
             "--serve" => {
                 args.serve = Some(
                     value()?
@@ -89,6 +97,9 @@ mod tests {
         assert_eq!(a.output, Some("out.txt".into()));
         assert!(a.timestamps);
         assert_eq!(a.alphabet, Alphabet::Old);
+        assert_eq!(p("-l a.txt").unwrap().dictionary, Some("a.txt".into()));
+        assert_eq!(p("-a kirill").unwrap().alphabet, Alphabet::Cyrillic);
+        assert!(p("-a lotin").is_err());
         assert_eq!(p("uz -y").unwrap().alphabet, Alphabet::New);
     }
 

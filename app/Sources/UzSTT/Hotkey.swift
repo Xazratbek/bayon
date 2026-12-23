@@ -1,29 +1,34 @@
 import AppKit
 import CoreGraphics
+import DictationCore
 
-/// Hold Option alone = dictation. Any other key or modifier meanwhile means a normal shortcut, so we step aside.
+/// Listens to Option, and to the keys and clicks that end dictation. What they mean is in `TriggerLogic`.
+@MainActor
 final class HotkeyMonitor {
-    var onStart: (() -> Void)?
-    var onStop: (() -> Void)?
-    var onCancel: (() -> Void)?
+    var onAction: ((TriggerLogic.Action) -> Void)?
+    var isRecording: () -> Bool = { false }
+    /// A click here is on our own buttons.
+    var isOurs: (NSPoint) -> Bool = { _ in false }
     /// Hold time before dictation starts, so a quick Option tap does nothing.
-    var holdDelay: TimeInterval = 0.12
+    private let holdDelay: TimeInterval = 0.12
 
     private var tap: CFMachPort?
+    private var logic = TriggerLogic()
     private var optionDown = false
-    private var recording = false
-    private var pending: DispatchWorkItem?
+    private var presses = 0
 
     /// False when macOS does not allow it yet (Input Monitoring).
     @discardableResult
     func start() -> Bool {
         guard tap == nil else { return true }
-        let mask = CGEventMask(1 << CGEventType.flagsChanged.rawValue)
-            | CGEventMask(1 << CGEventType.keyDown.rawValue)
+        let types: [CGEventType] = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]
+        let mask = types.reduce(CGEventMask(0)) { $0 | CGEventMask(1 << $1.rawValue) }
         let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon else { return Unmanaged.passUnretained(event) }
-            let me = Unmanaged<HotkeyMonitor>.fromOpaque(refcon).takeUnretainedValue()
-            me.handle(type: type, event: event)
+            // the tap's source is on the main run loop
+            MainActor.assumeIsolated {
+                Unmanaged<HotkeyMonitor>.fromOpaque(refcon).takeUnretainedValue().handle(type: type, event: event)
+            }
             return Unmanaged.passUnretained(event)
         }
         guard let tap = CGEvent.tapCreate(
@@ -39,48 +44,43 @@ final class HotkeyMonitor {
     }
 
     private func handle(type: CGEventType, event: CGEvent) {
+        guard event.getIntegerValueField(.eventSourceUserData) != LiveTyper.tag else { return }
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         case .keyDown:
-            // Option+key is a shortcut or a special character, not dictation
-            cancel()
+            send(event.getIntegerValueField(.keyboardEventKeycode) == 53 ? .escape : .key)
+        case .leftMouseDown, .rightMouseDown:
+            if !isOurs(NSEvent.mouseLocation) { send(.click) }
         case .flagsChanged:
             let f = event.flags
             let option = f.contains(.maskAlternate)
             let others = f.intersection([.maskCommand, .maskShift, .maskControl, .maskSecondaryFn])
             if !option {
+                if optionDown { send(.optionUp) }
                 optionDown = false
-                pending?.cancel()
-                pending = nil
-                if recording {
-                    recording = false
-                    onStop?()
-                }
             } else if !others.isEmpty {
                 // Option has to be released first: letting go of Command in Command+Option starts nothing
                 optionDown = true
-                cancel()
+                send(.otherModifier)
             } else if !optionDown {
                 optionDown = true
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self, self.optionDown else { return }
-                    self.recording = true
-                    self.onStart?()
+                presses += 1
+                let press = presses
+                send(.optionDown)
+                DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay) { [weak self] in
+                    guard let self, self.presses == press else { return }
+                    self.send(.held)
                 }
-                pending = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: work)
             }
         default: break
         }
     }
 
-    private func cancel() {
-        pending?.cancel()
-        pending = nil
-        if recording {
-            recording = false
-            onCancel?()
-        }
+    private func send(_ event: TriggerLogic.Event) {
+        logic.trigger = .chosen
+        logic.typesLive = Delivery.chosen == .live
+        let action = logic.handle(event, at: ProcessInfo.processInfo.systemUptime, recording: isRecording())
+        if action != .none { onAction?(action) }
     }
 }

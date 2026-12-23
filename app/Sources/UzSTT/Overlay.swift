@@ -2,7 +2,9 @@ import AppKit
 import SwiftUI
 
 final class OverlayPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    /// Only while the user may edit the text in the box; the app in front stays in front.
+    var takesKeyboard = false
+    override var canBecomeKey: Bool { takesKeyboard }
     override var canBecomeMain: Bool { false }
 }
 
@@ -17,6 +19,7 @@ final class OverlayController {
     func show(state: AppState) {
         let panel = self.panel ?? makePanel(state: state)
         self.panel = panel
+        if panel.takesKeyboard { giveKeyboardBack(panel) }
         watchPointer()
         place(panel)
         panel.orderFrontRegardless()
@@ -38,11 +41,33 @@ final class OverlayController {
     }
 
     private func updateClicks() {
-        guard let panel else { return }
-        let m = NSEvent.mouseLocation
+        panel?.ignoresMouseEvents = !covers(NSEvent.mouseLocation)
+    }
+
+    /// `point` (on the screen) is on the companion.
+    func covers(_ point: NSPoint) -> Bool {
+        guard let panel, model.visible else { return false }
         // SwiftUI's frames have a top-left origin in the panel
-        let p = CGPoint(x: m.x - panel.frame.minX, y: panel.frame.maxY - m.y)
-        panel.ignoresMouseEvents = !(model.visible && model.hit.insetBy(dx: -4, dy: -4).contains(p))
+        let p = CGPoint(x: point.x - panel.frame.minX, y: panel.frame.maxY - point.y)
+        return model.hit.insetBy(dx: -4, dy: -4).contains(p)
+    }
+
+    func takeKeyboard() {
+        guard let panel else { return }
+        panel.takesKeyboard = true
+        panel.ignoresMouseEvents = false
+        panel.makeKey()
+    }
+
+    private func giveKeyboardBack(_ panel: OverlayPanel) {
+        panel.takesKeyboard = false
+        panel.orderOut(nil)
+    }
+
+    /// At once, so that the app in front has the keyboard again.
+    func hideNow() {
+        model.visible = false
+        if let panel { giveKeyboardBack(panel) }
     }
 
     func hide() {

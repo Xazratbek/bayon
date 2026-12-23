@@ -1,0 +1,196 @@
+Changes to tinyasr's live session for dictation (GPL-3.0-or-later, as the library).
+
+- live_window: in the middle of a sentence only the newest seconds are recognized again, not the whole sentence.
+- settled: a pass that already heard the quiet after the last word is the final one; it is not repeated.
+- ends_turn: the end of the audio ends the turn, without another pass that asks the end-of-turn head.
+
+diff --git a/src/lib.rs b/src/lib.rs
+index a08306e..5ebca28 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -263,10 +263,16 @@ pub struct Options {
+     /// Save CPU in live sessions (for low/mid-range devices): run the end-of-turn head once per pause on a shorter
+     /// window, count its time against the re-decode budget, and space out periodic re-decodes.
+     pub low_cpu: bool,
++    /// Mid-sentence re-decodes hear only about the last this many seconds and keep the words before them (0: always the
++    /// whole open sentence). What is frozen still comes from a pass over the whole sentence.
++    pub live_window: f32,
++    /// The end of the audio is the end of the turn (a key was let go): the last sentence gets its full stop without
++    /// asking the end-of-turn head, which costs another pass over the turn.
++    pub ends_turn: bool,
+ }
+ 
+ impl Default for Options {
+     fn default() -> Options {
+-        Options { start_lang: String::new(), clock: None, decode_rtf: 0.1, beam: DEFAULT_BEAM, low_cpu: false }
++        Options { start_lang: String::new(), clock: None, decode_rtf: 0.1, beam: DEFAULT_BEAM, low_cpu: false, live_window: 0.0, ends_turn: false }
+     }
+ }
+diff --git a/src/session.rs b/src/session.rs
+index d245158..295610e 100644
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -25,8 +25,11 @@ pub(crate) const SR: i64 = 16000;
+ pub(crate) const FR: i64 = 640;
+ /// Left context of every re-decode.
+ const CTX: i64 = 4 * SR;
+-/// Frames of quiet that count as a pause (0.32 s).
+-const PAUSE: i64 = 8;
++/// Quiet frames a pass must have heard after the last word to be the last word on it (0.2 s): the end of the sentence or
++/// of the audio then reuses it instead of decoding the same speech again.
++const SETTLED: i64 = 5;
++/// Left context of a re-decode of only the newest audio.
++const WINDOW_CTX: i64 = 2 * SR;
+ /// Silence the end-of-turn head is asked after (0.24 s).
+ pub(crate) const PAD: i64 = 6;
+ /// Re-decode at least this often (0.32 s) while there is new audio: the stream's words are often corrected by the
+@@ -74,6 +77,8 @@ pub struct Session<'m> {
+     dec_len: i64,
+     last_shown: String,
+     finished: bool,
++    settled: bool,  // the last re-decode heard the whole open sentence and the quiet after it
++    windowed: bool, // some open words come from a re-decode of only the newest audio
+     ev: Vec<Event>,
+     unfinished: bool, // in a pause the end-of-turn head says the speaker goes on after
+     skip_stream: bool, // second-pass only (enabled dynamically when falling behind)
+@@ -126,6 +131,8 @@ impl<'m> Session<'m> {
+             dec_len: 0,
+             last_shown: String::new(),
+             finished: false,
++            settled: false,
++            windowed: false,
+             ev: Vec::new(),
+             unfinished: false,
+             skip_stream: false,
+@@ -207,7 +214,9 @@ impl<'m> Session<'m> {
+         if !self.skip_stream {
+             self.stream.finish();
+         }
+-        self.redecode(true);
++        if self.full_dirty || !self.settled {
++            self.redecode(true);
++        }
+         self.close_last();
+         self.commit(true);
+         self.stoks.clear();
+@@ -363,16 +372,34 @@ impl<'m> Session<'m> {
+     fn redecode(&mut self, final_pass: bool) {
+         // left context, by how the last sentence was cut: none after an end of utterance, 1 s after a dot inside a
+         // re-decode, 4 s after a forced cut mid-sentence
+-        let a = self.aud0.max(self.open0 - self.ctx_len) / FR;
++        let mut a = self.aud0.max(self.open0 - self.ctx_len) / FR;
+         let b = self.pos / FR; // frames (cuts and the buffer are frame aligned)
+         if b * FR - self.open0 < SR / 5 {
+             return;
+         }
++        let whole_len = {
++            let (fr, v) = self.frames(a, b);
++            compress(fr, v, a).1.len() as i64 * FR
++        };
++        // mid-sentence only the newest audio, from a word boundary; the open words before it stay
++        let window = (self.opt.live_window * SR as f32) as i64;
++        let mut kept = 0;
++        let mut from = self.open0 as f64 / SR as f64 - 0.02;
++        if window > 0 && !final_pass && self.quiet < SETTLED && self.pos - self.open0 > window + WINDOW_CTX {
++            let start = (self.pos - window) as f64 / SR as f64;
++            kept = self.open.iter().take_while(|w| w.te <= start).count();
++            if kept > 0 && kept < self.open.len() {
++                from = (self.open[kept - 1].te + self.open[kept].t) / 2.0;
++                a = a.max((from * SR as f64) as i64 / FR - WINDOW_CTX / FR);
++            } else {
++                kept = 0;
++            }
++        }
+         let (x, map) = {
+             let (fr, v) = self.frames(a, b);
+             compress(fr, v, a)
+         };
+-        self.dec_len = map.len() as i64 * FR;
++        self.dec_len = whole_len;
+         if map.is_empty() {
+             return;
+         }
+@@ -403,10 +430,10 @@ impl<'m> Session<'m> {
+         // output frames are 40 ms = one input frame: back to the original timeline
+         let tk: Vec<Token> = tk.iter().map(|t| Token { frame: map[(t.frame as usize).min(map.len() - 1)] as u32, ..*t }).collect();
+         let all = words(&self.m.asr.pieces, &tk, 0.0);
+-        let prev = core::mem::take(&mut self.open);
++        let mut before = core::mem::take(&mut self.open);
++        let prev = before.split_off(kept);
+         // the left context's own words are dropped
+-        let o0 = self.open0 as f64 / SR as f64 - 0.02;
+-        let mut open: Vec<W> = all.into_iter().filter(|w| w.t >= o0).collect();
++        let mut open: Vec<W> = all.into_iter().filter(|w| w.t >= from).collect();
+         // a re-decode never takes words away: if it wrote fewer words than the last one, the earlier words before its
+         // first word stay
+         if open.len() < prev.len() {
+@@ -415,11 +442,18 @@ impl<'m> Session<'m> {
+             keep.extend(open);
+             open = keep;
+         }
++        if kept > 0 {
++            before.extend(open);
++            open = before;
++        }
++        self.windowed = kept > 0;
++        self.settled = kept == 0 && self.quiet >= SETTLED;
+         let ends = open.iter().filter(|w| is_end(&w.w, &self.m.asr.langs[self.lang])).map(|w| (w.te, norm(&w.w))).collect();
+         self.prev_ends = core::mem::replace(&mut self.open_ends, ends);
+         self.open = open;
+         self.full_at = b * FR;
+-        self.full_dirty = false;
++        // the end of the last word was not heard yet: once more in the pause
++        self.full_dirty = self.spoke && self.quiet < SETTLED;
+         self.ntok = self.stoks.len();
+         self.commit(false);
+     }
+@@ -467,12 +501,18 @@ impl<'m> Session<'m> {
+             if !heard || !self.prev_ends.iter().any(|(te, w)| (te - ws[j].te).abs() < 0.12 && *w == norm(&ws[j].w)) {
+                 return;
+             }
++            if self.windowed {
++                return self.redecode(true); // comes back here with the whole sentence heard
++            }
+             let cut = at(j);
+             self.freeze(j + 1, cut, SR);
+             return;
+         }
+         // no dot: when the re-decoded audio passes CAP, cut at the longest pause between words
+         if self.dec_len > CAP && ws.len() > 1 {
++            if self.windowed {
++                return self.redecode(true);
++            }
+             if let Some(j) = longest_pause(ws) {
+                 let cut = at(j);
+                 self.freeze(j + 1, cut, CTX);
+@@ -484,7 +524,7 @@ impl<'m> Session<'m> {
+     /// stream; a dot is added if the model wrote none.
+     fn end_sentence(&mut self) {
+         let p0 = self.pos - self.quiet * FR; // where the pause began
+-        if self.full_dirty || self.full_at < self.pos - FR {
++        if self.full_dirty || !self.settled {
+             self.redecode(true);
+         }
+         let o0 = self.open0 as f64 / SR as f64;
+@@ -511,6 +551,12 @@ impl<'m> Session<'m> {
+         if self.open.last().is_none_or(|w| !open_end(&w.w, lang)) {
+             return;
+         }
++        if self.opt.ends_turn {
++            if let Some(last) = self.open.last_mut() {
++                last.w = close(&last.w, true, lang);
++            }
++            return;
++        }
+         let eou_win = if self.opt.low_cpu { 10 * SR } else { 30 * SR };
+         let from = self.aud0.max(self.turn0).max(self.pos - eou_win);
+         let mut turn = self.audio(from, self.pos).to_vec();
+@@ -617,7 +663,7 @@ impl<'m> Session<'m> {
+         let refresh = if self.opt.low_cpu { REFRESH * 2 } else { REFRESH };
+         if self.full_dirty
+             && (self.pos - self.full_at) as f64 >= self.gap
+-            && (self.quiet >= PAUSE || self.pos - self.full_at >= refresh)
++            && (self.quiet >= SETTLED || self.pos - self.full_at >= refresh)
+         {
+             self.redecode(false);
+         }

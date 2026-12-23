@@ -1,17 +1,23 @@
 import AppKit
 import AVFoundation
+import DictationCore
 import SwiftUI
 
-enum Phase { case loading, idle, recording, finishing, failed }
+enum Phase {
+    case loading, idle, recording, finishing, failed
+    /// The text waits in its box for the user's yes (`Delivery.confirm`).
+    case review
+}
 
 @MainActor
 final class AppState: ObservableObject {
     @Published var phase: Phase = .loading
     @Published var text = ""
+    /// Said instead of "Tayyor" when something needs saying.
+    @Published private(set) var notice: String?
 
     @AppStorage("language") var language = "uz"          // uz en ru uk auto
     @AppStorage("liveText") var liveText = true
-    @AppStorage("insertText") var insertText = true
     @AppStorage("startSound") var startSound = true
 
     let meter = LevelMeter()
@@ -24,17 +30,26 @@ final class AppState: ObservableObject {
     private let capture = AudioCapture()
     private let hotkey = HotkeyMonitor()
     private let overlay = OverlayController()
+    private let typer = LiveTyper()
     private var session = 0
+    /// How the recording that is running gives its text.
+    private var delivery = Delivery.end
+    /// What was in the box when the user went on speaking.
+    private var before = ""
+    private var quiet = false
+    /// A check from the command line types into this app, not into the one in front.
+    private var typeInto: pid_t?
 
     /// `quiet`: a check run from the command line, without microphone and hotkey.
     func start(quiet: Bool = false) {
+        self.quiet = quiet
         loadModels(serve: !quiet)
         if quiet { return }
         let meter = meter
         capture.onLevel = { l in DispatchQueue.main.async { meter.hear(l) } }
-        hotkey.onStart = { [weak self] in self?.beginRecording() }
-        hotkey.onStop = { [weak self] in self?.endRecording(insert: true) }
-        hotkey.onCancel = { [weak self] in self?.endRecording(insert: false) }
+        hotkey.onAction = { [weak self] in self?.handle($0) }
+        hotkey.isRecording = { [weak self] in self?.phase == .recording }
+        hotkey.isOurs = { [weak self] in self?.overlay.covers($0) ?? false }
         Log.write("start: AX=\(AXIsProcessTrusted()) listen=\(CGPreflightListenEventAccess()) mic=\(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)")
         startHotkey()
         AVCaptureDevice.requestAccess(for: .audio) { _ in }
@@ -68,6 +83,7 @@ final class AppState: ObservableObject {
                 Log.write("models loaded: \(models != nil) in \(String(format: "%.2f", Date().timeIntervalSince(began)))s")
                 self.models = models
                 self.dictation = models?.recorder(lang: self.chosenLanguage)
+                self.applyWords()
                 if self.phase == .loading { self.phase = self.dictation == nil ? .failed : .idle }
                 if serve { self.applyServer() }
             }
@@ -78,6 +94,12 @@ final class AppState: ObservableObject {
     func applyLanguage() {
         guard let models else { return }
         dictation = models.recorder(lang: chosenLanguage)
+        applyWords()
+    }
+
+    /// The user's names and terms were changed in the settings.
+    func applyWords() {
+        dictation?.setWords(UserDefaults.standard.string(forKey: WordsPane.key) ?? "")
     }
 
     /// The local server was turned on or off in the settings.
@@ -88,27 +110,39 @@ final class AppState: ObservableObject {
 
     // MARK: - Recording
 
+    private func handle(_ action: TriggerLogic.Action) {
+        switch action {
+        case .none: break
+        case .start: beginRecording()
+        case .stop: endRecording(insert: true)
+        case .cancel: endRecording(insert: false)
+        case .interrupt:
+            typer.stop()
+            endRecording(insert: true)
+        }
+    }
+
     func beginRecording() {
-        guard phase == .idle, let engine = dictation else { return }
+        guard phase == .idle || phase == .review, let engine = dictation else { return }
+        // speaking again while the box waits goes on after what is in it
+        let kept = phase == .review && !text.isEmpty ? text + " " : ""
         recorder = engine
         session += 1
-        text = ""
+        before = kept
+        text = kept
+        notice = nil
+        delivery = .chosen
         meter.reset()
         engine.begin()
-        capture.onSamples = { [weak self] samples in
-            engine.push(samples) { t in
-                MainActor.assumeIsolated {
-                    guard let self, self.phase == .recording else { return }
-                    self.text = t
-                }
-            }
-        }
+        if typesLive { typer.begin(target: typeInto) }
+        capture.onSamples = { [weak self] samples in self?.hear(samples, engine) }
         do {
-            try capture.start()
+            if !quiet { try capture.start() }
         } catch {
             Log.write("capture error: \(error)")
             capture.onSamples = nil
             recorder = nil
+            text = kept.trimmingCharacters(in: .whitespaces)
             return
         }
         phase = .recording
@@ -116,36 +150,137 @@ final class AppState: ObservableObject {
         overlay.show(state: self)
     }
 
-    func endRecording(insert: Bool) {
-        guard phase == .recording, let engine = recorder else { return }
-        recorder = nil
-        phase = .finishing
-        capture.stop()
-        capture.onSamples = nil
-        let mine = session
-        engine.end { [weak self] final in
-            guard let self else { return }
-            let result = final.trimmingCharacters(in: .whitespacesAndNewlines)
-            self.text = result
-            self.phase = .idle
-            if insert, self.insertText { Inserter.insert(result) } else if insert { Clipboard.copy(result) }
-            // let the user read the final text a moment
-            let linger = result.isEmpty || !insert ? 0.1 : 0.5
-            DispatchQueue.main.asyncAfter(deadline: .now() + linger) {
-                if self.session == mine, self.phase == .idle { self.overlay.hide() }
+    private nonisolated func hear(_ samples: [Float], _ engine: STT) {
+        engine.push(samples) { t in
+            MainActor.assumeIsolated {
+                guard self.phase == .recording else { return }
+                self.text = self.before + t
+                if self.typesLive { self.typer.write(t, inFront: self.frontmost) }
             }
         }
     }
 
+    /// Typing into the field while speaking needs the Accessibility permission; without it the text goes to the
+    /// clipboard at the end, as in the other ways.
+    private var typesLive: Bool { delivery == .live && Inserter.hasAccessibility }
+    private var frontmost: pid_t? { typeInto ?? NSWorkspace.shared.frontmostApplication?.processIdentifier }
+
+    /// The words are already in the field: no need to show them twice.
+    var showsText: Bool {
+        if delivery == .confirm { return true }
+        return liveText && !(typesLive && typer.working)
+    }
+
+    func endRecording(insert: Bool) {
+        guard phase == .recording, let engine = recorder else { return }
+        recorder = nil
+        phase = .finishing
+        guard insert else {
+            typer.stop()
+            capture.stop()
+            return finish(engine, insert: false)
+        }
+        if quiet { return finish(engine, insert: true) }
+        capture.finish { [weak self] in self?.finish(engine, insert: true) }
+    }
+
+    private func finish(_ engine: STT, insert: Bool) {
+        capture.onSamples = nil
+        engine.end { [weak self] final in
+            guard let self else { return }
+            let said = final.trimmingCharacters(in: .whitespacesAndNewlines)
+            let result = insert ? self.before + said : self.before.trimmingCharacters(in: .whitespaces)
+            self.text = result
+            switch self.delivery {
+            // cancelled words are thrown away, but not the ones the box already had
+            case .confirm where !result.isEmpty: return self.review()
+            case _ where !insert || result.isEmpty: break
+            case .confirm, .clipboard: Clipboard.copy(result)
+            case .end: Inserter.insert(result)
+            case .live:
+                guard self.typesLive else { Clipboard.copy(result); break }
+                return self.typer.write(result, inFront: self.frontmost) {
+                    if !self.typer.working {
+                        Clipboard.copy(result)
+                        self.notice = "Matn buferda"
+                    }
+                    self.finished(linger: self.notice == nil ? 0.5 : 1.5)
+                }
+            }
+            self.finished(linger: result.isEmpty || !insert ? 0.1 : 0.5)
+        }
+    }
+
+    /// Lets the user read the final text for a moment.
+    private func finished(linger: TimeInterval) {
+        phase = .idle
+        let mine = session
+        DispatchQueue.main.asyncAfter(deadline: .now() + linger) {
+            if self.session == mine, self.phase == .idle { self.overlay.hide() }
+        }
+    }
+
+    // MARK: - The box that waits for the user's yes
+
+    private func review() {
+        phase = .review
+        overlay.takeKeyboard()
+    }
+
+    func acceptReview() {
+        guard phase == .review else { return }
+        let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        phase = .idle
+        overlay.hideNow()
+        // the keyboard goes back to the app in front first
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { Inserter.insert(result) }
+    }
+
+    func dropReview() {
+        guard phase == .review else { return }
+        phase = .idle
+        text = ""
+        overlay.hideNow()
+    }
+
     // MARK: - Checks from the command line
 
-    /// The overlay as it looks with `text` said (`--overlay`).
-    func showOverlay(_ text: String) {
+    /// The overlay as it looks with `text` said (`--overlay`), or waiting for the user's yes (`--review`).
+    func showOverlay(_ text: String, review: Bool = false) {
         self.text = text
-        phase = .recording
+        delivery = review ? .confirm : .end
+        phase = review ? .review : .recording
         overlay.show(state: self)
+        if review { return }
         Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [meter] _ in
             MainActor.assumeIsolated { meter.hear(.random(in: 0...1)) }
+        }
+    }
+
+    /// Dictates a 16 kHz recording at real speed without the microphone (`--say FILE`). With `--type-into BUNDLE` live
+    /// words go to that app, whatever is in front. The box is accepted after 2 s.
+    func say(_ file: String, into bundle: String?) {
+        if let bundle {
+            typeInto = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.processIdentifier
+            guard typeInto != nil else { return Log.write("say: \(bundle) is not running") }
+        }
+        guard phase == .idle, let wav = FileManager.default.contents(atPath: file), let samples = LocalSTTServer.pcm16k(wav) else {
+            Log.write("say: not ready, or not a 16-bit PCM WAV")
+            return NSApp.terminate(nil)
+        }
+        beginRecording()
+        guard let engine = recorder else { return }
+        Task {
+            for from in stride(from: 0, to: samples.count, by: 1_600) {
+                hear(Array(samples[from..<min(from + 1_600, samples.count)]), engine)
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            endRecording(insert: true)
+            try? await Task.sleep(for: .seconds(2))
+            acceptReview()
+            try? await Task.sleep(for: .seconds(1))
+            Log.write("say: \(text)")
+            NSApp.terminate(nil)
         }
     }
 }

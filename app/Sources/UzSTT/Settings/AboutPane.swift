@@ -22,8 +22,8 @@ struct AboutPane: View {
             }
         }
         Section("Ishlatilgan loyihalar") {
-            Link("tinyasr — nutqni aniqlash va modellar (GPL-3.0)", destination: URL(string: "https://github.com/dkaraush/tinyasr")!)
-            Link("tinylid — tilni aniqlash", destination: URL(string: "https://github.com/dkaraush/tinylid")!)
+            Link("tinyasr — nutqni va tilni aniqlash, modellar (GPL-3.0)", destination: URL(string: "https://github.com/dkaraush/tinyasr")!)
+            Link("lotin-kirill — kirill imlosi so‘zlari (MIT)", destination: URL(string: "https://github.com/diyorbek/lotin-kirill")!)
             Link("Silero VAD — nutq va jimlik (MIT)", destination: URL(string: "https://github.com/snakers4/silero-vad")!)
             Link("Sparkle — yangilanish (MIT)", destination: URL(string: "https://github.com/sparkle-project/Sparkle")!)
         }

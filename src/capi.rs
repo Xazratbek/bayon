@@ -3,13 +3,19 @@
 use std::ffi::{CStr, c_char};
 use std::fmt::Write as _;
 
-use crate::engine::{Engine, Output, known};
+use crate::alphabet::Alphabet;
+use crate::dictionary::Dictionary;
+use crate::engine::{Engine, Output, known, recognize};
 use crate::models::Models;
 
 pub struct Handle {
     models: &'static Models,
     lang: Option<&'static str>,
     engine: Option<Engine<'static>>,
+    dictionary: Dictionary,
+    alphabet: Alphabet,
+    /// Language of the utterance being recognized.
+    spoken: Option<&'static str>,
     committed: String,
     partial: String,
     /// Final words not taken yet, one `start \t end \t text` per line.
@@ -29,6 +35,9 @@ impl Handle {
             models,
             lang,
             engine: None,
+            dictionary: Dictionary::default(),
+            alphabet: Alphabet::New,
+            spoken: lang,
             committed: String::new(),
             partial: String::new(),
             words: String::new(),
@@ -44,15 +53,16 @@ impl Handle {
                         let _ = writeln!(self.words, "{:.2}\t{:.2}\t{}", w.start, w.end, w.text);
                     }
                 }
-                Output::Partial(t) => self.partial = t,
+                Output::Partial(t) => self.partial = self.alphabet.write_in(self.spoken, &t),
                 Output::Commit(t, _, _) => {
                     if !self.committed.is_empty() {
                         self.committed.push(' ');
                     }
-                    self.committed.push_str(&t);
+                    self.committed
+                        .push_str(&self.alphabet.write_in(self.spoken, &t));
                     self.partial.clear();
                 }
-                Output::Language(..) => {}
+                Output::Language(lang, _) => self.spoken = Some(lang),
             }
         }
     }
@@ -130,6 +140,54 @@ pub unsafe extern "C" fn uzstt_close(h: *mut Handle) {
     }
 }
 
+/// The user's names and terms, one a line, for recordings begun after this. NULL or "" for none.
+///
+/// # Safety
+/// `h` from `uzstt_open` or `uzstt_share`; `lines` is NULL or a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uzstt_set_words(h: *mut Handle, lines: *const c_char) {
+    unsafe { &mut *h }.dictionary = if lines.is_null() {
+        Dictionary::default()
+    } else {
+        Dictionary::from_lines(&unsafe { CStr::from_ptr(lines) }.to_string_lossy())
+    };
+}
+
+/// The alphabet of Uzbek text from now on: "eski" (sh ch), "yangi" (ş ç, as recognized: the default), "kirill".
+///
+/// # Safety
+/// `h` from `uzstt_open` or `uzstt_share`; `name` is NULL or a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uzstt_set_alphabet(h: *mut Handle, name: *const c_char) {
+    if !name.is_null()
+        && let Some(a) = Alphabet::named(&unsafe { CStr::from_ptr(name) }.to_string_lossy())
+    {
+        unsafe { &mut *h }.alphabet = a;
+    }
+}
+
+/// Text of a whole recording (16 kHz mono f32) at once: many times faster than feeding it with `uzstt_push`.
+/// A recording begun with `uzstt_begin` is not touched.
+///
+/// # Safety
+/// `h` as above; `samples` points to `n` floats; `buf` has room for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uzstt_transcribe(
+    h: *mut Handle,
+    samples: *const f32,
+    n: usize,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    let h = unsafe { &*h };
+    if samples.is_null() || n == 0 {
+        return write("", buf, cap);
+    }
+    let audio = unsafe { std::slice::from_raw_parts(samples, n) };
+    let text = recognize(h.models, h.lang, audio, &h.dictionary, h.alphabet);
+    write(&text, buf, cap)
+}
+
 /// Starts a new recording.
 ///
 /// # Safety
@@ -141,7 +199,8 @@ pub unsafe extern "C" fn uzstt_begin(h: *mut Handle) {
     h.partial.clear();
     h.words.clear();
     h.out.clear();
-    h.engine = Some(Engine::new(h.models, h.lang));
+    h.spoken = h.lang;
+    h.engine = Some(Engine::new(h.models, h.lang).with_words(&h.dictionary));
 }
 
 /// Feeds `n` samples (16 kHz mono f32).

@@ -19,4 +19,10 @@ void uzstt_close(uzstt_handle *h);
 size_t uzstt_words(uzstt_handle *h, char *buf, size_t cap);
 /// Only the part of the text that may still change.
 size_t uzstt_partial(uzstt_handle *h, char *buf, size_t cap);
+/// The user's names and terms, one a line, for recordings begun after this; NULL or "" for none.
+void uzstt_set_words(uzstt_handle *h, const char *lines);
+/// The alphabet of Uzbek text from now on: "eski" (sh ch), "yangi" (ş ç, the default), "kirill".
+void uzstt_set_alphabet(uzstt_handle *h, const char *name);
+/// Text of a whole recording at once, many times faster than feeding it with uzstt_push.
+size_t uzstt_transcribe(uzstt_handle *h, const float *samples, size_t n, char *buf, size_t cap);
 #endif
