@@ -4,6 +4,15 @@
     <title>UzSTT</title>
     <language>uz</language>
     <item>
+      <title>0.3.0</title>
+      <pubDate>Wed, 23 Dec 2026 19:30:09 +0500</pubDate>
+      <sparkle:version>3</sparkle:version>
+      <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/Xazratbek/bayon/releases/tag/v0.3.0</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/Xazratbek/bayon/releases/download/v0.3.0/Bayon.dmg" type="application/octet-stream" sparkle:edSignature="3rIxnGcdYPcZx54wRkwyRZXb3z9akjMHAaqewVw+c7Ly2/8px2UBWw9t1C48FrH3jcc4KF1TyuGOitcuJUwjCg==" length="76590553" />
+    </item>
+    <item>
       <title>0.2.0</title>
       <pubDate>Wed, 23 Dec 2026 16:22:52 +0500</pubDate>
       <sparkle:version>2</sparkle:version>
