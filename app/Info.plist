@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>UzSTT</string>
+<key>CFBundleDisplayName</key><string>UzSTT</string>
+<key>CFBundleIdentifier</key><string>uz.uzstt.app</string>
+<key>CFBundleExecutable</key><string>UzSTT</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Ovozingizni matnga aylantirish uchun mikrofon kerak. Ovoz kompyuterdan chiqmaydi.</string>
+</dict></plist>

@@ -1,0 +1,27 @@
+[package]
+name = "uzstt"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Offline Uzbek speech-to-text (also English, Russian, Ukrainian): Silero VAD, TinyLID, TinyASR"
+
+[lib]
+name = "uzstt"
+path = "src/lib.rs"
+crate-type = ["rlib", "staticlib"]
+
+[[bin]]
+name = "uzstt"
+path = "src/main.rs"
+
+[dependencies]
+cpal = "0.15"
+ctrlc = "3"
+# fetched by scripts/setup.sh at a tested commit
+tinyasr = { path = "vendor/tinyasr" }
+tinylid = { path = "vendor/tinylid" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

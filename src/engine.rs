@@ -1,0 +1,343 @@
+//! VAD -> utterances -> language ID -> TinyASR session.
+
+use crate::models::{Models, script};
+use crate::segment::{CHUNK, Segmenter, Step};
+
+/// Languages offered to the user.
+pub const LANGS: &[&str] = &["uz", "en", "ru", "uk"];
+
+/// Speech collected before the language is identified (s).
+const LID_SPEECH: f32 = 1.6;
+/// Below this much speech or this probability the previous utterance's language is kept.
+const LID_MIN_SPEECH: f32 = 0.8;
+const LID_MIN_PROB: f32 = 0.5;
+/// Silence put before each utterance (0.5 s).
+const LEAD: usize = 8_000;
+
+#[derive(Debug)]
+pub enum Output {
+    /// The utterance's language and, unless it was forced, the language ID's candidates.
+    Language(&'static str, Vec<(String, f32)>),
+    Partial(String),
+    /// The words of the `Commit` that follows, each with its own times.
+    Words(Vec<Timed>),
+    /// Final text with its start and end (s from the beginning of the input).
+    Commit(String, f32, f32),
+}
+
+/// A final word with its start and end (s from the beginning of the input).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Timed {
+    pub text: String,
+    pub start: f32,
+    pub end: f32,
+}
+
+enum State<'m> {
+    Idle,
+    /// Speech heard, language not decided yet.
+    Pending(Vec<f32>),
+    Talk(Box<tinyasr::Session<'m>>),
+}
+
+pub struct Engine<'m> {
+    models: &'m Models,
+    forced: Option<&'static str>,
+    previous: Option<&'static str>,
+    segmenter: Segmenter,
+    vad_state: tinyasr::VadState,
+    state: State<'m>,
+    rest: Vec<f32>,
+    /// Samples processed so far.
+    pos: usize,
+    /// Start of the current utterance (s).
+    offset: f32,
+}
+
+impl<'m> Engine<'m> {
+    pub fn new(models: &'m Models, forced: Option<&'static str>) -> Engine<'m> {
+        Engine {
+            models,
+            forced,
+            previous: None,
+            segmenter: Segmenter::default(),
+            vad_state: tinyasr::VadState::new(),
+            state: State::Idle,
+            rest: Vec::new(),
+            pos: 0,
+            offset: 0.0,
+        }
+    }
+
+    /// Feed 16 kHz mono audio of any length.
+    pub fn push(&mut self, audio: &[f32], out: &mut Vec<Output>) {
+        self.rest.extend_from_slice(audio);
+        let whole = self.rest.len() / CHUNK * CHUNK;
+        let chunks: Vec<f32> = self.rest.drain(..whole).collect();
+        for chunk in chunks.chunks_exact(CHUNK) {
+            self.chunk(chunk, out);
+        }
+    }
+
+    /// End of input: close the open utterance.
+    pub fn finish(&mut self, out: &mut Vec<Output>) {
+        if !self.rest.is_empty() {
+            let pad = vec![0.0; CHUNK - self.rest.len()];
+            self.push(&pad, out);
+        }
+        self.end(out);
+    }
+
+    fn chunk(&mut self, chunk: &[f32], out: &mut Vec<Output>) {
+        self.pos += CHUNK;
+        let p = self.models.vad.chunk(&mut self.vad_state, chunk);
+        match self.segmenter.push(chunk, p) {
+            Step::Idle => {}
+            Step::Start(audio) => {
+                self.offset = (self.pos - audio.len()) as f32 / 16_000.0;
+                self.state = State::Pending(audio);
+                if self.forced.is_some() {
+                    self.talk(out);
+                }
+            }
+            Step::Audio => self.audio(chunk, out),
+            Step::End => {
+                self.audio(chunk, out);
+                self.end(out);
+            }
+        }
+    }
+
+    fn audio(&mut self, chunk: &[f32], out: &mut Vec<Output>) {
+        match &mut self.state {
+            State::Idle => {}
+            State::Pending(buf) => {
+                buf.extend_from_slice(chunk);
+                if self.segmenter.voiced_secs() >= LID_SPEECH {
+                    self.talk(out);
+                }
+            }
+            State::Talk(session) => {
+                let events = session.push(chunk);
+                self.events(events, out);
+            }
+        }
+    }
+
+    /// Pick the language of the pending audio and start recognizing it.
+    fn talk(&mut self, out: &mut Vec<Output>) {
+        // a running session must stay in place
+        if !matches!(self.state, State::Pending(_)) {
+            return;
+        }
+        let State::Pending(audio) = std::mem::replace(&mut self.state, State::Idle) else {
+            return;
+        };
+        let (lang, candidates) = match self.forced {
+            Some(lang) => (lang, Vec::new()),
+            None => self.identify(&audio),
+        };
+        self.previous = Some(lang);
+        out.push(Output::Language(lang, candidates));
+
+        let asr = self.models.asr(lang);
+        let code = script(&asr.langs(), lang);
+        let options = tinyasr::Options {
+            start_lang: code.into(),
+            // real clock: re-decodes are paced by measured time, so partials refresh fast
+            clock: Some(Box::new(clock_secs)),
+            decode_rtf: 0.03,
+            ..Default::default()
+        };
+        let mut session = Box::new(tinyasr::Session::new(asr, &[code], options));
+        // the recognizer can miss a first word that has no silence before it
+        let mut events = session.push(&[0.0; LEAD]);
+        events.extend(session.push(&audio));
+        self.offset -= LEAD as f32 / 16_000.0;
+        self.state = State::Talk(session);
+        self.events(events, out);
+    }
+
+    fn identify(&self, audio: &[f32]) -> (&'static str, Vec<(String, f32)>) {
+        let Some(lid) = &self.models.lid else {
+            return (self.previous.unwrap_or(LANGS[0]), Vec::new());
+        };
+        let probs = lid.predict(audio, tinylid::Mode::Fast);
+        let top = lid.top(&lid.restrict(&probs, LANGS), LANGS.len());
+        let candidates: Vec<(String, f32)> = top
+            .iter()
+            .filter(|(_, p)| *p > 0.02)
+            .map(|(c, p)| (c.to_string(), *p))
+            .collect();
+        let best = top.first().and_then(|(code, p)| Some((known(code)?, *p)));
+        let lang = choose(best, self.previous, self.segmenter.voiced_secs());
+        (lang, candidates)
+    }
+
+    fn end(&mut self, out: &mut Vec<Output>) {
+        // an utterance shorter than the language ID window is still recognized
+        self.talk(out);
+        if let State::Talk(mut session) = std::mem::replace(&mut self.state, State::Idle) {
+            let events = session.finish();
+            self.events(events, out);
+        }
+    }
+
+    fn events(&mut self, events: Vec<tinyasr::Event>, out: &mut Vec<Output>) {
+        for event in events {
+            match event {
+                tinyasr::Event::Partial { open, tail } => {
+                    let mut words = open;
+                    words.extend(tail);
+                    out.push(Output::Partial(join(&words)));
+                }
+                tinyasr::Event::Commit(words) => {
+                    let text = join(&words);
+                    if let (Some(first), Some(last)) = (words.first(), words.last())
+                        && !text.trim().is_empty()
+                    {
+                        out.push(Output::Words(timed(&words, self.offset)));
+                        out.push(Output::Commit(
+                            text,
+                            self.offset + first.start,
+                            self.offset + last.end,
+                        ));
+                    }
+                }
+                tinyasr::Event::Eou { p, .. } => self.segmenter.set_done(p > 0.5),
+                tinyasr::Event::Language(_) => {}
+            }
+        }
+    }
+}
+
+/// A finished recording (16 kHz mono) in one language: only the full-context pass, no live text, so it is much faster
+/// than [`Engine`]. Calls `out` with the `Commit`s in order.
+pub fn transcribe(
+    models: &Models,
+    lang: &'static str,
+    audio: &[f32],
+    mut out: impl FnMut(Output) -> Result<(), String>,
+) -> Result<(), String> {
+    let asr = models.asr(lang);
+    let code = script(&asr.langs(), lang);
+    let pieces = tinyasr::Transcription::new(asr, audio, &[code], tinyasr::DEFAULT_BEAM);
+    for words in pieces {
+        if let (Some(first), Some(last)) = (words.first(), words.last()) {
+            out(Output::Commit(join(&words), first.start, last.end))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn known(code: &str) -> Option<&'static str> {
+    LANGS.iter().copied().find(|l| l.eq_ignore_ascii_case(code))
+}
+
+/// A short or unsure guess does not override the language spoken a moment ago.
+fn choose(
+    best: Option<(&'static str, f32)>,
+    previous: Option<&'static str>,
+    speech_secs: f32,
+) -> &'static str {
+    match (best, previous) {
+        (Some((_, p)), Some(prev)) if p < LID_MIN_PROB || speech_secs < LID_MIN_SPEECH => prev,
+        (Some((lang, _)), _) => lang,
+        (None, prev) => prev.unwrap_or(LANGS[0]),
+    }
+}
+
+/// Words moved to the input's clock; a piece written without a space is added to the word before it.
+fn timed(words: &[tinyasr::Word], offset: f32) -> Vec<Timed> {
+    let mut out: Vec<Timed> = Vec::with_capacity(words.len());
+    for w in words {
+        let text = w.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let (start, end) = ((w.start + offset).max(0.0), (w.end + offset).max(0.0));
+        match out.last_mut() {
+            Some(last) if w.join => {
+                last.text.push_str(text);
+                last.end = end;
+            }
+            _ => out.push(Timed {
+                text: text.to_string(),
+                start,
+                end,
+            }),
+        }
+    }
+    out
+}
+
+fn join(words: &[tinyasr::Word]) -> String {
+    let mut s = String::new();
+    for (i, w) in words.iter().enumerate() {
+        if i > 0 && !w.join {
+            s.push(' ');
+        }
+        s.push_str(&w.text);
+    }
+    s
+}
+
+fn clock_secs() -> f64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsure_or_short_keeps_previous_language() {
+        assert_eq!(choose(Some(("ru", 0.9)), Some("uz"), 1.6), "ru");
+        assert_eq!(choose(Some(("ru", 0.4)), Some("uz"), 1.6), "uz");
+        assert_eq!(choose(Some(("ru", 0.9)), Some("uz"), 0.3), "uz");
+        assert_eq!(choose(Some(("ru", 0.4)), None, 0.3), "ru");
+        assert_eq!(choose(None, None, 1.0), "uz");
+    }
+
+    fn word(text: &str, start: f32, end: f32, join: bool) -> tinyasr::Word {
+        tinyasr::Word {
+            text: text.into(),
+            start,
+            end,
+            join,
+        }
+    }
+
+    #[test]
+    fn timed_words_are_shifted_and_joined_pieces_merged() {
+        let words = [
+            word("reliz", 0.5, 0.9, false),
+            word("juma", 1.0, 1.3, false),
+            word(",", 1.3, 1.4, true),
+        ];
+        let t = timed(&words, 10.0);
+        assert_eq!(t.len(), 2);
+        assert_eq!(
+            (t[0].text.as_str(), t[0].start, t[0].end),
+            ("reliz", 10.5, 10.9)
+        );
+        assert_eq!(
+            (t[1].text.as_str(), t[1].start, t[1].end),
+            ("juma,", 11.0, 11.4)
+        );
+    }
+
+    #[test]
+    fn timed_words_never_start_before_the_input_and_skip_blanks() {
+        // the silence put before an utterance can push the first word below zero
+        let t = timed(
+            &[word("ha", 0.1, 0.4, false), word(" ", 0.4, 0.5, false)],
+            -0.5,
+        );
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].start, t[0].end), (0.0, 0.0));
+    }
+}
