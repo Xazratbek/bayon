@@ -15,7 +15,7 @@ use bayon::engine::{Engine, Output, known, transcribe};
 use bayon::models::{Models, find_dir};
 use bayon::resample::Resampler;
 
-const HELP: &str = "bench <set.tsv> <wav papkasi> [--lang uz] [--models PAPKA] [--limit N] [--jobs N] [--live] [--repeat N] [--cut] [--gain dB] [--noise dB] [--noise-file WAV] [--words FAYL] [--score] [--show]
+const HELP: &str = "bench <set.tsv> <wav papkasi> [--lang uz] [--models PAPKA] [--limit N] [--jobs N] [--live] [--repeat N] [--cut] [--gain dB] [--noise dB] [--noise-file WAV] [--words FAYL] [--score] [--mix] [--show]
 set.tsv: FLEURS formati (2-ustun fayl nomi, 3-ustun matn). scripts/fleurs.sh yuklab beradi.
 --live: diktovkadagi kabi jonli matn bilan (sekin); bo‘lmasa fayl rejimi.
 --repeat: har yozuvni N marta o‘lchab, eng tez vaqtini oladi.
@@ -23,6 +23,7 @@ set.tsv: FLEURS formati (2-ustun fayl nomi, 3-ustun matn). scripts/fleurs.sh yuk
 --gain dB, --noise dB: ovozni pasaytirish, nutqdan shuncha dB past oq shovqin qo‘shish.
 --noise-file: oq shovqin o‘rniga shu yozuv (kafe, ko‘cha) qo‘shiladi, --noise bilan birga.
 --words: har qatorda bitta atama, ular afzal ko‘riladi.
+--mix: hamma modellar bilan: boshqa tildagi bo‘laklar ham taniladi (ilovadagi kabi).
 --score: tanimaydi, set.tsv ning 4-ustunidagi tayyor matnni (boshqa dastur natijasi) baholaydi.
 --jobs: nechta yozuv bir vaqtda (4). Kechikish faqat --jobs 1 da o‘lchanadi.";
 
@@ -103,7 +104,7 @@ struct Clip {
 fn main() -> Result<(), String> {
     let (mut paths, mut models, mut lang) = (Vec::<PathBuf>::new(), None, "uz");
     let (mut limit, mut jobs, mut live, mut show) = (usize::MAX, 4usize, false, false);
-    let mut score = false;
+    let (mut score, mut mix) = (false, false);
     let mut repeat = 1usize;
     let mut sound = Sound::default();
     let mut words = Dictionary::default();
@@ -130,6 +131,7 @@ fn main() -> Result<(), String> {
             }
             "--live" => live = true,
             "--score" => score = true,
+            "--mix" => mix = true,
             "--show" => show = true,
             _ if a.starts_with('-') => return Err(HELP.into()),
             _ => paths.push(a.into()),
@@ -138,7 +140,7 @@ fn main() -> Result<(), String> {
     let [tsv, dir] = paths.as_slice() else {
         return Err(HELP.into());
     };
-    let models = Models::load(&find_dir(models)?, Some(lang))?;
+    let models = Models::load(&find_dir(models)?, (!mix).then_some(lang))?;
     let list = std::fs::read_to_string(tsv).map_err(|e| format!("{}: {e}", tsv.display()))?;
     let list: Vec<(PathBuf, &str, Option<&str>)> = list
         .lines()

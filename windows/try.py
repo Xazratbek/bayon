@@ -3,7 +3,7 @@
     pip install pillow
     python windows/try.py dist/Bayon-Setup.exe bench/data/dev.tsv bench/data/dev shots
 """
-import ctypes, json, os, pathlib, re, subprocess, sys, time, wave
+import ctypes, json, os, pathlib, re, subprocess, sys, time
 from ctypes import wintypes as w
 from PIL import ImageGrab
 
@@ -134,7 +134,8 @@ print(f"     {size / 1e6:.0f} MB", flush=True)
 
 rows = [r.split("\t") for r in open(tsv, encoding="utf-8")]
 rows = [(wavs / r[1], r[2]) for r in rows if (wavs / r[1]).exists()]
-length = lambda f: (lambda x: x.getnframes() / x.getframerate())(wave.open(str(f)))
+# 32-bit float, 16 kHz, one channel
+length = lambda f: (f.stat().st_size - 44) / 64_000
 wav, said = next(r for r in rows if 4 < length(r[0]) < 8)
 secs = length(wav)
 

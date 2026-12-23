@@ -6,6 +6,7 @@ mod cyrillic;
 pub mod dictionary;
 pub mod engine;
 pub mod level;
+mod mixed;
 pub mod models;
 pub mod resample;
 pub mod segment;

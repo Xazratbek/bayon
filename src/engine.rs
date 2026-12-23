@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use crate::alphabet::Alphabet;
 use crate::dictionary::Dictionary;
 use crate::level::{Leveler, gain_of};
+use crate::mixed::Mixer;
 use crate::models::{Models, script};
 use crate::segment::{CHUNK, Segmenter, Step};
 
@@ -60,6 +61,8 @@ pub struct Engine<'m> {
     leveler: Leveler,
     vad_state: tinyasr::VadState,
     state: State<'m>,
+    /// Finds the phrases of an utterance that are in another language.
+    mixer: Option<Mixer<'m>>,
     rest: Vec<f32>,
     /// Samples processed so far.
     pos: usize,
@@ -78,6 +81,7 @@ impl<'m> Engine<'m> {
             leveler: Leveler::default(),
             vad_state: tinyasr::VadState::new(),
             state: State::Idle,
+            mixer: None,
             rest: Vec::new(),
             pos: 0,
             offset: 0.0,
@@ -140,6 +144,9 @@ impl<'m> Engine<'m> {
                 }
             }
             State::Talk(session) => {
+                if let Some(m) = &mut self.mixer {
+                    m.push(chunk);
+                }
                 let events = session.push(chunk);
                 self.events(events, out);
             }
@@ -179,6 +186,11 @@ impl<'m> Engine<'m> {
         let mut events = session.push(&[0.0; LEAD]);
         events.extend(session.push(&audio));
         self.offset -= LEAD as f32 / 16_000.0;
+        self.mixer = Mixer::new(self.models, lang);
+        if let Some(m) = &mut self.mixer {
+            m.push(&[0.0; LEAD]);
+            m.push(&audio);
+        }
         self.state = State::Talk(session);
         self.events(events, out);
     }
@@ -204,7 +216,14 @@ impl<'m> Engine<'m> {
         self.talk(out);
         if let State::Talk(mut session) = std::mem::replace(&mut self.state, State::Idle) {
             let events = session.finish();
+            if let Some(m) = &mut self.mixer {
+                m.close();
+            }
             self.events(events, out);
+            if let Some(mut m) = self.mixer.take() {
+                let rest = m.words(Vec::new());
+                self.commit(rest, out);
+            }
         }
     }
 
@@ -217,21 +236,39 @@ impl<'m> Engine<'m> {
                     out.push(Output::Partial(self.words.correct(&join(&words))));
                 }
                 tinyasr::Event::Commit(words) => {
-                    let text = self.words.correct(&join(&words));
-                    if let (Some(first), Some(last)) = (words.first(), words.last())
-                        && !text.trim().is_empty()
-                    {
-                        out.push(Output::Words(timed(&words, self.offset)));
-                        out.push(Output::Commit(
-                            text,
-                            self.offset + first.start,
-                            self.offset + last.end,
-                        ));
-                    }
+                    let own = self.previous.unwrap_or(LANGS[0]);
+                    let groups = match &mut self.mixer {
+                        Some(m) => m.words(words),
+                        None => vec![(own, words)],
+                    };
+                    self.commit(groups, out);
                 }
                 tinyasr::Event::Eou { p, .. } => self.segmenter.set_done(p > 0.5),
                 // Replace comes only with a paragraph model, which is not loaded
                 tinyasr::Event::Language(_) | tinyasr::Event::Replace(_) => {}
+            }
+        }
+    }
+
+    /// Final words, in groups of one language. The language of the utterance is set again after the others.
+    fn commit(&mut self, groups: Vec<(&'static str, Vec<tinyasr::Word>)>, out: &mut Vec<Output>) {
+        let own = self.previous.unwrap_or(LANGS[0]);
+        for (lang, words) in groups {
+            let text = self.words.correct(&join(&words));
+            let (Some(first), Some(last)) = (words.first(), words.last()) else {
+                continue;
+            };
+            if text.trim().is_empty() {
+                continue;
+            }
+            let (start, end) = (self.offset + first.start, self.offset + last.end);
+            if lang != own {
+                out.push(Output::Language(lang, Vec::new()));
+            }
+            out.push(Output::Words(timed(&words, self.offset)));
+            out.push(Output::Commit(text, start, end));
+            if lang != own {
+                out.push(Output::Language(own, Vec::new()));
             }
         }
     }
@@ -250,8 +287,8 @@ pub fn transcribe(
     let gain = gain_of(audio);
     let parts = quiet_cuts(audio);
     if let [whole] = &parts[..] {
-        return part(models, lang, &audio[whole.clone()], gain, |words| {
-            out(commit(words, dictionary, 0.0))
+        return part(models, lang, &audio[whole.clone()], gain, |said, words| {
+            say(said, lang, commit(words, dictionary, 0.0), &mut out)
         });
     }
     let next = AtomicUsize::new(0);
@@ -266,8 +303,8 @@ pub fn transcribe(
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(range) = parts.get(i) else { break };
                     let mut said = Vec::new();
-                    let _ = part(models, lang, &audio[range.clone()], gain, |words| {
-                        said.push(words);
+                    let _ = part(models, lang, &audio[range.clone()], gain, |lang, words| {
+                        said.push((lang, words));
                         Ok(())
                     });
                     if send.send((i, said)).is_err() {
@@ -282,8 +319,8 @@ pub fn transcribe(
             early.insert(i, said);
             while let Some(said) = early.remove(&due) {
                 let offset = parts[due].start as f32 / 16_000.0;
-                for words in said {
-                    let sent = out(commit(words, dictionary, offset));
+                for (said, words) in said {
+                    let sent = say(said, lang, commit(words, dictionary, offset), &mut out);
                     if sent.is_err() {
                         stop.store(true, Ordering::Relaxed);
                         return sent;
@@ -340,21 +377,53 @@ fn part(
     lang: &'static str,
     audio: &[f32],
     gain: f32,
-    mut out: impl FnMut(Vec<tinyasr::Word>) -> Result<(), String>,
+    mut out: impl FnMut(&'static str, Vec<tinyasr::Word>) -> Result<(), String>,
 ) -> Result<(), String> {
     let asr = models.asr(lang);
     let code = script(&asr.langs(), lang);
     let mut pieces = tinyasr::Transcription::new(asr, &[code], tinyasr::DEFAULT_BEAM);
+    let mut mixer = Mixer::new(models, lang);
+    let mut give = |mixer: &mut Option<Mixer>, words| match mixer {
+        Some(m) => m.words(words).into_iter().try_for_each(|(l, w)| out(l, w)),
+        None => out(lang, words),
+    };
     // a second at a time, so that a long recording is not copied whole
     for second in audio.chunks(16_000) {
         let second: Vec<f32> = second.iter().map(|v| (v * gain).clamp(-1.0, 1.0)).collect();
         pieces.push(&second);
+        if let Some(m) = &mut mixer {
+            m.push(&second);
+        }
         for words in pieces.by_ref() {
-            out(words)?;
+            give(&mut mixer, words)?;
         }
     }
     pieces.finish();
-    pieces.try_for_each(out)
+    if let Some(m) = &mut mixer {
+        m.close();
+    }
+    for words in pieces {
+        give(&mut mixer, words)?;
+    }
+    if mixer.is_some() {
+        give(&mut mixer, Vec::new())?;
+    }
+    Ok(())
+}
+
+/// `text`, between two notes of its language when it is not the recording's.
+fn say(
+    said: &'static str,
+    lang: &'static str,
+    text: Output,
+    out: &mut impl FnMut(Output) -> Result<(), String>,
+) -> Result<(), String> {
+    if said == lang {
+        return out(text);
+    }
+    out(Output::Language(said, Vec::new()))?;
+    out(text)?;
+    out(Output::Language(lang, Vec::new()))
 }
 
 fn commit(words: Vec<tinyasr::Word>, dictionary: &Dictionary, offset: f32) -> Output {
