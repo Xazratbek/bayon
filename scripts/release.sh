@@ -1,18 +1,20 @@
 #!/bin/bash
 # Makes dist/UzSTT.dmg; with --publish also puts it on GitHub Releases and announces it in appcast.xml.
 #   scripts/release.sh                       DMG only, nothing leaves this Mac
-#   scripts/release.sh --publish notes.md    the whole release (asks before sending)
+#   scripts/release.sh --publish             the whole release (asks before sending)
+# The news is the part of CHANGELOG.md for this version. On GitHub: Actions -> Reliz -> Run workflow does the same.
 # Before a release raise CFBundleShortVersionString and CFBundleVersion in app/Info.plist.
 #   UZSTT_SIGN     "Developer ID Application: …" (without it Gatekeeper warns on other Macs)
+#   SPARKLE_PRIVATE_KEY   where there is no Keychain with the key (GitHub Actions)
+#   UZSTT_YES=1           does not ask
 #   UZSTT_NOTARY   a keychain profile made with: xcrun notarytool store-credentials
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source app/release.conf
 PUBLISH=${1:-}
-NOTES=${2:-}
+NOTES=dist/notes.md
 if [ "$PUBLISH" = "--publish" ]; then
   [ -n "$GITHUB_REPO" ] && [ -n "$SPARKLE_PUBLIC_KEY" ] || { echo "app/release.conf to'ldirilmagan" >&2; exit 1; }
-  [ -s "$NOTES" ] || { echo "yangiliklar fayli kerak: scripts/release.sh --publish notes.md" >&2; exit 1; }
   [ -z "$(git status --porcelain)" ] || { echo "avval o'zgarishlarni commit qiling" >&2; exit 1; }
 fi
 command -v create-dmg >/dev/null || { echo "create-dmg kerak: brew install create-dmg" >&2; exit 1; }
@@ -22,6 +24,11 @@ BUILD=$(plutil -extract CFBundleVersion raw app/Info.plist)
 if [ "$PUBLISH" = "--publish" ] && grep -q "<sparkle:version>$BUILD<" appcast.xml; then
   echo "build $BUILD allaqachon chiqarilgan: app/Info.plist da CFBundleVersion ni oshiring" >&2
   exit 1
+fi
+mkdir -p dist
+awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > "$NOTES"
+if [ "$PUBLISH" = "--publish" ]; then
+  grep -q '[^[:space:]]' "$NOTES" || { echo "CHANGELOG.md da '## $VERSION' bo'limi yo'q" >&2; exit 1; }
 fi
 
 app/build.sh
@@ -41,10 +48,22 @@ rm -rf dist/dmg
 echo "tayyor: $DMG ($VERSION, build $BUILD)"
 [ "$PUBLISH" = "--publish" ] || exit 0
 
-# edSignature and length, made with the private key in the Keychain
-SIGNED=$(app/.build/artifacts/sparkle/Sparkle/bin/sign_update "$DMG")
-read -r -p "$GITHUB_REPO ga v$VERSION chiqarilsinmi? (ha/yo'q) " yes
-[ "$yes" = "ha" ] || exit 1
+# another certificate would be another app: macOS would ask every user for the permissions again
+codesign -d -r- "$APP" 2>/dev/null | grep -qi "$SIGN_CERT" || [ -n "${UZSTT_SIGN:-}" ] || {
+  echo "ilova reliz sertifikati bilan imzolanmagan: scripts/signing.sh" >&2
+  exit 1
+}
+# edSignature and length
+SIGN_UPDATE=app/.build/artifacts/sparkle/Sparkle/bin/sign_update
+if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
+  SIGNED=$("$SIGN_UPDATE" --ed-key-file - "$DMG" <<< "$SPARKLE_PRIVATE_KEY")
+else
+  SIGNED=$("$SIGN_UPDATE" "$DMG")
+fi
+if [ -z "${UZSTT_YES:-}" ]; then
+  read -r -p "$GITHUB_REPO ga v$VERSION chiqarilsinmi? (ha/yo'q) " yes
+  [ "$yes" = "ha" ] || exit 1
+fi
 gh release create "v$VERSION" "$DMG" --repo "$GITHUB_REPO" --title "v$VERSION" --notes-file "$NOTES"
 # announced only once the file is there to download
 VERSION=$VERSION BUILD=$BUILD REPO=$GITHUB_REPO SIGNED=$SIGNED DATE=$(LC_ALL=C date "+%a, %d %b %Y %H:%M:%S %z") \

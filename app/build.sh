@@ -30,11 +30,20 @@ if [ -n "$GITHUB_REPO" ] && [ -n "$SPARKLE_PUBLIC_KEY" ]; then
   plutil -insert SUFeedURL -string "https://raw.githubusercontent.com/$GITHUB_REPO/main/appcast.xml" "$APP/Contents/Info.plist"
   plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$APP/Contents/Info.plist"
 fi
-# A code signing identity of your own keeps the granted permissions across rebuilds: UZSTT_SIGN="My Identity".
-# Without one the signature is ad hoc and macOS asks for the permissions again after every build.
+# macOS ties the granted permissions to the signature. UZSTT_SIGN="My Identity" uses an identity of your own, else the
+# release certificate if this Mac has it (scripts/signing.sh). Without both the signature is ad hoc and macOS asks for
+# the permissions again after every build.
 # "Developer ID Application: …" also gets the hardened runtime, which notarization needs.
-ID="${UZSTT_SIGN:--}"
-FLAGS=(--force --sign "$ID")
+SIGNING="${UZSTT_SIGNING:-$HOME/.config/uzstt-signing}"
+KEYCHAIN="$SIGNING/release.keychain-db"
+if [ -z "${UZSTT_SIGN:-}" ] && [ -f "$KEYCHAIN" ]; then
+  security unlock-keychain -p "$(cat "$SIGNING/password")" "$KEYCHAIN"
+  ID="$SIGN_NAME"
+  FLAGS=(--force --sign "$ID" --keychain "$KEYCHAIN")
+else
+  ID="${UZSTT_SIGN:--}"
+  FLAGS=(--force --sign "$ID")
+fi
 [[ "$ID" == "Developer ID"* ]] && FLAGS+=(--options runtime --timestamp)
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
 # from the inside out

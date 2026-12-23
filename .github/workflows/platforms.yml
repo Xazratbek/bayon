@@ -1,0 +1,32 @@
+# The engine and the terminal program on the computers the owner does not have.
+name: Platformalar
+on:
+  push:
+    branches: [main, windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/setup.sh
+      - run: cargo test --release
+      - run: cargo build --release --examples
+      - run: scripts/fleurs.sh
+      - name: Aniqlik va tezlik
+        run: |
+          time target/release/examples/bench bench/data/dev.tsv bench/data/dev --limit 60 --jobs 1 | tee -a "$GITHUB_STEP_SUMMARY"
+          time target/release/examples/bench bench/data/dev.tsv bench/data/dev --limit 10 --live | tee -a "$GITHUB_STEP_SUMMARY"

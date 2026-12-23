@@ -1,0 +1,29 @@
+name: Tekshiruv
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            vendor
+            models
+          key: engine-${{ hashFiles('scripts/setup.sh', 'patches/*') }}
+      - run: scripts/setup.sh
+      - run: cargo fmt --check
+      - run: cargo test --release
+      - run: app/build.sh
+      - run: swift test -c release
+        working-directory: app

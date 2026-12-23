@@ -17,6 +17,8 @@ fetch() {
   echo "$dir: yuklanmoqda…"
   rm -rf "$dir"
   git init -q "$dir"
+  # Windows: the patch and the gzip files need the bytes as they are
+  git -C "$dir" config core.autocrlf false
   git -C "$dir" remote add origin "$url"
   [ $# -eq 0 ] || git -C "$dir" sparse-checkout set --no-cone "$@"
   # only the files that are checked out, not the whole history

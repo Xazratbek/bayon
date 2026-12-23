@@ -1,0 +1,29 @@
+# Makes a release of the version in app/Info.plist without the owner's Mac: Actions -> Reliz -> Run workflow.
+# Needs the secrets that scripts/signing.sh github puts here.
+name: Reliz
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install create-dmg
+      - run: scripts/setup.sh
+      - run: scripts/signing.sh import
+        env:
+          UZSTT_P12: ${{ secrets.UZSTT_P12 }}
+          UZSTT_P12_PASSWORD: ${{ secrets.UZSTT_P12_PASSWORD }}
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          scripts/release.sh --publish
+        env:
+          UZSTT_YES: 1
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}

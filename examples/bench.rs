@@ -15,17 +15,18 @@ use uzstt::engine::{Engine, Output, known, transcribe};
 use uzstt::models::{Models, find_dir};
 use uzstt::resample::Resampler;
 
-const HELP: &str = "bench <set.tsv> <wav papkasi> [--lang uz] [--models PAPKA] [--limit N] [--jobs N] [--live] [--repeat N] [--cut] [--gain dB] [--noise dB] [--words FAYL] [--show]
+const HELP: &str = "bench <set.tsv> <wav papkasi> [--lang uz] [--models PAPKA] [--limit N] [--jobs N] [--live] [--repeat N] [--cut] [--gain dB] [--noise dB] [--noise-file WAV] [--words FAYL] [--show]
 set.tsv: FLEURS formati (2-ustun fayl nomi, 3-ustun matn). scripts/fleurs.sh yuklab beradi.
 --live: diktovkadagi kabi jonli matn bilan (sekin); bo‘lmasa fayl rejimi.
 --repeat: har yozuvni N marta o‘lchab, eng tez vaqtini oladi.
 --cut: yozuv gap tugagan joyda uziladi (tugma darhol qo‘yib yuborilgandek).
 --gain dB, --noise dB: ovozni pasaytirish, nutqdan shuncha dB past oq shovqin qo‘shish.
+--noise-file: oq shovqin o‘rniga shu yozuv (kafe, ko‘cha) qo‘shiladi, --noise bilan birga.
 --words: har qatorda bitta atama, ular afzal ko‘riladi.
 --jobs: nechta yozuv bir vaqtda (4). Kechikish faqat --jobs 1 da o‘lchanadi.";
 
 /// What is done to a recording before it is recognized.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Sound {
     /// End it where the speech ends: the key is let go at once.
     cut: bool,
@@ -33,11 +34,13 @@ struct Sound {
     gain: f32,
     /// White noise this many dB under the speech.
     noise: Option<f32>,
+    /// A recording of real noise instead of white noise, 16 kHz; each clip gets another piece of it.
+    real: Vec<f32>,
 }
 
 impl Sound {
     /// The changed recording and where its speech begins (s).
-    fn apply(self, models: &Models, mut x: Vec<f32>, rate: u32) -> (Vec<f32>, f64) {
+    fn apply(&self, models: &Models, mut x: Vec<f32>, rate: u32, clip: usize) -> (Vec<f32>, f64) {
         let mut state = tinyasr::VadState::new();
         let heard: Vec<bool> = Resampler::new(rate, 16_000)
             .push(&x)
@@ -54,6 +57,23 @@ impl Sound {
         let hiss = self
             .noise
             .map_or(0.0, |db| (3.0 * power).sqrt() * 10f32.powf(-db / 20.0));
+        if let (Some(db), false) = (self.noise, self.real.is_empty()) {
+            let from = clip * 7919 * 160 % self.real.len();
+            let piece: Vec<f32> = self
+                .real
+                .iter()
+                .cycle()
+                .skip(from)
+                .take(x.len())
+                .copied()
+                .collect();
+            let loud = piece.iter().map(|v| v * v).sum::<f32>() / piece.len().max(1) as f32;
+            let scale = (power / loud.max(1e-12)).sqrt() * 10f32.powf(-db / 20.0);
+            for (v, n) in x.iter_mut().zip(piece) {
+                *v = (*v + n * scale) * gain;
+            }
+            return (x, onset);
+        }
         let mut seed = 1u32;
         for v in &mut x {
             seed ^= seed << 13;
@@ -67,6 +87,8 @@ impl Sound {
 
 struct Clip {
     words: (usize, usize),
+    /// The same with da, ku, mi and the like written together with the word before: both ways are in use.
+    joined: (usize, usize),
     chars: (usize, usize),
     secs: f64,
     /// Time spent recognizing, and the part of it after the audio ended (s).
@@ -95,6 +117,11 @@ fn main() -> Result<(), String> {
             "--cut" => sound.cut = true,
             "--gain" => sound.gain = value()?.parse().map_err(|_| HELP)?,
             "--noise" => sound.noise = Some(value()?.parse().map_err(|_| HELP)?),
+            "--noise-file" => {
+                let (x, rate) = wav::read(&std::fs::read(value()?).map_err(|e| e.to_string())?)?;
+                let mut r = Resampler::new(rate, 16_000);
+                sound.real = r.push(&x);
+            }
             "--words" => {
                 let list = std::fs::read_to_string(value()?).map_err(|e| e.to_string())?;
                 words = Dictionary::from_lines(&list);
@@ -127,10 +154,14 @@ fn main() -> Result<(), String> {
     std::thread::scope(|s| {
         for _ in 0..jobs.max(1) {
             s.spawn(|| {
-                while let Some((path, text)) = list.get(next.fetch_add(1, Ordering::Relaxed)) {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((path, text)) = list.get(at) else {
+                        break;
+                    };
                     // other programs only ever make a run slower: the fastest of several is the true time
                     let clip = (0..repeat.max(1))
-                        .map(|_| measure(&models, lang, path, text, live, sound, &words))
+                        .map(|_| measure(&models, lang, path, text, live, (&sound, at), &words))
                         .reduce(|a, b| {
                             let (mut a, b) = (a?, b?);
                             a.work = a.work.min(b.work);
@@ -165,10 +196,11 @@ fn main() -> Result<(), String> {
         100.0 * errors as f64 / total.max(1) as f64
     };
     println!(
-        "{} ta yozuv, {:.0} daqiqa: so‘z xatosi {:.2}%, harf xatosi {:.2}%",
+        "{} ta yozuv, {:.0} daqiqa: so‘z xatosi {:.2}% (da, ku, mi qo‘shib yozilsa {:.2}%), harf xatosi {:.2}%",
         clips.len(),
         clips.iter().map(|c| c.secs).sum::<f64>() / 60.0,
         rate(|c| c.words),
+        rate(|c| c.joined),
         rate(|c| c.chars)
     );
     if jobs == 1 {
@@ -197,19 +229,21 @@ fn measure(
     path: &Path,
     text: &str,
     live: bool,
-    sound: Sound,
+    (sound, at): (&Sound, usize),
     words: &Dictionary,
 ) -> Result<Clip, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (samples, rate) = wav::read(&bytes)?;
-    let (samples, onset) = sound.apply(models, samples, rate);
+    let (samples, onset) = sound.apply(models, samples, rate, at);
     let (heard, work, finish, first) = recognize(models, lang, &samples, rate, live, words);
     let (want, got) = (normal(text), normal(&heard));
     let (w, g): (Vec<&str>, Vec<&str>) = (want.split(' ').collect(), got.split(' ').collect());
     let (cw, cg): (Vec<char>, Vec<char>) = (want.chars().collect(), got.chars().collect());
     let errors = distance(&w, &g);
+    let (jw, jg) = (joined(&w), joined(&g));
     Ok(Clip {
         words: (errors, w.len()),
+        joined: (distance(&jw, &jg), jw.len()),
         chars: (distance(&cw, &cg), cw.len()),
         secs: samples.len() as f64 / rate as f64,
         work,
@@ -271,6 +305,20 @@ fn recognize(
         })
         .collect();
     (said.join(" "), begun.elapsed().as_secs_f64(), finish, first)
+}
+
+/// `words` with the particles joined to the word before them.
+fn joined(words: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in words {
+        match out.last_mut() {
+            Some(last) if matches!(*w, "da" | "ku" | "chi" | "mi" | "yu" | "ya" | "ta") => {
+                last.push_str(w)
+            }
+            _ => out.push(w.to_string()),
+        }
+    }
+    out
 }
 
 /// Lower case, everyday letters, one kind of apostrophe, no punctuation.
