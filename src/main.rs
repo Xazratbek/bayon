@@ -6,7 +6,7 @@ mod mic;
 mod serve;
 mod wav;
 
-use uzstt::{alphabet::Alphabet, dictionary::Dictionary, engine, models, resample};
+use bayon::{alphabet::Alphabet, dictionary::Dictionary, engine, models, resample};
 
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};

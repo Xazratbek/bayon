@@ -2,7 +2,7 @@ import Foundation
 
 enum Log {
     static let url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/UzSTT.log")
+        .appendingPathComponent("Library/Logs/Bayon.log")
 
     static func write(_ s: String) {
         let line = "\(Date().formatted(date: .omitted, time: .standard)) \(s)\n"

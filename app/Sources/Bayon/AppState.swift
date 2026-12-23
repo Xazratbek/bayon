@@ -62,13 +62,13 @@ final class AppState: ObservableObject {
 
     // MARK: - Models
 
-    /// The app's own models, else the user's folder, else `UZSTT_MODELS` or `./models`.
+    /// The app's own models, else the user's folder, else `BAYON_MODELS` or `./models`.
     private var modelsDir: String {
         let own = Bundle.main.resourceURL?.appendingPathComponent("Models").path
         let support = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/UzSTT/Models").path
+            .appendingPathComponent("Library/Application Support/Bayon/Models").path
         for dir in [own, support].compactMap({ $0 }) where FileManager.default.fileExists(atPath: dir) { return dir }
-        return ProcessInfo.processInfo.environment["UZSTT_MODELS"]
+        return ProcessInfo.processInfo.environment["BAYON_MODELS"]
             ?? FileManager.default.currentDirectoryPath + "/models"
     }
 

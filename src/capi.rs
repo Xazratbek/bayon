@@ -1,4 +1,5 @@
-//! C API for the macOS app. 16 kHz mono f32 in, UTF-8 text out. One handle, one thread at a time.
+//! C API for the macOS app, and `Handle` itself for the Windows app. 16 kHz mono f32 in, UTF-8 text out. One handle, one
+//! thread at a time.
 
 use std::ffi::{CStr, c_char};
 use std::fmt::Write as _;
@@ -8,6 +9,7 @@ use crate::dictionary::Dictionary;
 use crate::engine::{Engine, Output, known, recognize};
 use crate::models::Models;
 
+/// One recording after another on shared models.
 pub struct Handle {
     models: &'static Models,
     lang: Option<&'static str>,
@@ -23,14 +25,14 @@ pub struct Handle {
     out: Vec<Output>,
 }
 
-// handles made by `uzstt_share` use the same models from different threads
+// handles made by `bayon_share` use the same models from different threads
 const _: () = {
     const fn shared_between_threads<T: Sync>() {}
     shared_between_threads::<Models>();
 };
 
 impl Handle {
-    fn new(models: &'static Models, lang: Option<&'static str>) -> Handle {
+    pub fn new(models: &'static Models, lang: Option<&'static str>) -> Handle {
         Handle {
             models,
             lang,
@@ -43,6 +45,41 @@ impl Handle {
             words: String::new(),
             out: Vec::new(),
         }
+    }
+
+    /// From the next recording on.
+    pub fn write_with(&mut self, dictionary: Dictionary, alphabet: Alphabet) {
+        self.dictionary = dictionary;
+        self.alphabet = alphabet;
+    }
+
+    pub fn begin(&mut self) {
+        self.committed.clear();
+        self.partial.clear();
+        self.words.clear();
+        self.out.clear();
+        self.spoken = self.lang;
+        self.engine = Some(Engine::new(self.models, self.lang).with_words(&self.dictionary));
+    }
+
+    pub fn push(&mut self, audio: &[f32]) {
+        if let Some(e) = self.engine.as_mut() {
+            e.push(audio, &mut self.out);
+        }
+        self.drain();
+    }
+
+    /// Ends the recording: its final text.
+    pub fn end(&mut self) -> String {
+        if let Some(mut e) = self.engine.take() {
+            e.finish(&mut self.out);
+        }
+        self.drain();
+        // anything still partial after finish is kept
+        let text = self.text();
+        self.committed.clear();
+        self.partial.clear();
+        text
     }
 
     fn drain(&mut self) {
@@ -67,7 +104,8 @@ impl Handle {
         }
     }
 
-    fn text(&self) -> String {
+    /// Text so far, final and still changing.
+    pub fn text(&self) -> String {
         let p = self.partial.trim();
         match (self.committed.is_empty(), p.is_empty()) {
             (_, true) => self.committed.clone(),
@@ -92,7 +130,7 @@ unsafe fn language(lang: *const c_char) -> Option<&'static str> {
 /// # Safety
 /// `dir` and `lang` must be NULL or valid C strings.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_open(dir: *const c_char, lang: *const c_char) -> *mut Handle {
+pub unsafe extern "C" fn bayon_open(dir: *const c_char, lang: *const c_char) -> *mut Handle {
     if dir.is_null() {
         return std::ptr::null_mut();
     }
@@ -104,20 +142,20 @@ pub unsafe extern "C" fn uzstt_open(dir: *const c_char, lang: *const c_char) -> 
         // models live as long as the app
         Ok(m) => Box::into_raw(Box::new(Handle::new(Box::leak(Box::new(m)), lang))),
         Err(e) => {
-            eprintln!("uzstt_open: {e}");
+            eprintln!("bayon_open: {e}");
             std::ptr::null_mut()
         }
     }
 }
 
-/// Another handle on the models of `h`, with its own language (as in `uzstt_open`), for a recording at the same
+/// Another handle on the models of `h`, with its own language (as in `bayon_open`), for a recording at the same
 /// time. Costs no memory for models. NULL when `h` was opened without the models for `lang`. Free it with
-/// `uzstt_close`.
+/// `bayon_close`.
 ///
 /// # Safety
-/// `h` comes from `uzstt_open` or `uzstt_share`, no other call on `h` runs meanwhile; `lang` is NULL or a C string.
+/// `h` comes from `bayon_open` or `bayon_share`, no other call on `h` runs meanwhile; `lang` is NULL or a C string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_share(h: *const Handle, lang: *const c_char) -> *mut Handle {
+pub unsafe extern "C" fn bayon_share(h: *const Handle, lang: *const c_char) -> *mut Handle {
     if h.is_null() {
         return std::ptr::null_mut();
     }
@@ -134,7 +172,7 @@ pub unsafe extern "C" fn uzstt_share(h: *const Handle, lang: *const c_char) -> *
 /// # Safety
 /// `h` is NULL or a handle that is not used any more.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_close(h: *mut Handle) {
+pub unsafe extern "C" fn bayon_close(h: *mut Handle) {
     if !h.is_null() {
         drop(unsafe { Box::from_raw(h) });
     }
@@ -143,9 +181,9 @@ pub unsafe extern "C" fn uzstt_close(h: *mut Handle) {
 /// The user's names and terms, one a line, for recordings begun after this. NULL or "" for none.
 ///
 /// # Safety
-/// `h` from `uzstt_open` or `uzstt_share`; `lines` is NULL or a valid C string.
+/// `h` from `bayon_open` or `bayon_share`; `lines` is NULL or a valid C string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_set_words(h: *mut Handle, lines: *const c_char) {
+pub unsafe extern "C" fn bayon_set_words(h: *mut Handle, lines: *const c_char) {
     unsafe { &mut *h }.dictionary = if lines.is_null() {
         Dictionary::default()
     } else {
@@ -156,9 +194,9 @@ pub unsafe extern "C" fn uzstt_set_words(h: *mut Handle, lines: *const c_char) {
 /// The alphabet of Uzbek text from now on: "eski" (sh ch), "yangi" (ş ç, as recognized: the default), "kirill".
 ///
 /// # Safety
-/// `h` from `uzstt_open` or `uzstt_share`; `name` is NULL or a valid C string.
+/// `h` from `bayon_open` or `bayon_share`; `name` is NULL or a valid C string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_set_alphabet(h: *mut Handle, name: *const c_char) {
+pub unsafe extern "C" fn bayon_set_alphabet(h: *mut Handle, name: *const c_char) {
     if !name.is_null()
         && let Some(a) = Alphabet::named(&unsafe { CStr::from_ptr(name) }.to_string_lossy())
     {
@@ -166,13 +204,13 @@ pub unsafe extern "C" fn uzstt_set_alphabet(h: *mut Handle, name: *const c_char)
     }
 }
 
-/// Text of a whole recording (16 kHz mono f32) at once: many times faster than feeding it with `uzstt_push`.
-/// A recording begun with `uzstt_begin` is not touched.
+/// Text of a whole recording (16 kHz mono f32) at once: many times faster than feeding it with `bayon_push`.
+/// A recording begun with `bayon_begin` is not touched.
 ///
 /// # Safety
 /// `h` as above; `samples` points to `n` floats; `buf` has room for `cap` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_transcribe(
+pub unsafe extern "C" fn bayon_transcribe(
     h: *mut Handle,
     samples: *const f32,
     n: usize,
@@ -191,30 +229,20 @@ pub unsafe extern "C" fn uzstt_transcribe(
 /// Starts a new recording.
 ///
 /// # Safety
-/// `h` comes from `uzstt_open`.
+/// `h` comes from `bayon_open`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_begin(h: *mut Handle) {
-    let h = unsafe { &mut *h };
-    h.committed.clear();
-    h.partial.clear();
-    h.words.clear();
-    h.out.clear();
-    h.spoken = h.lang;
-    h.engine = Some(Engine::new(h.models, h.lang).with_words(&h.dictionary));
+pub unsafe extern "C" fn bayon_begin(h: *mut Handle) {
+    unsafe { &mut *h }.begin();
 }
 
 /// Feeds `n` samples (16 kHz mono f32).
 ///
 /// # Safety
-/// `h` from `uzstt_open`; `samples` points to `n` floats.
+/// `h` from `bayon_open`; `samples` points to `n` floats.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_push(h: *mut Handle, samples: *const f32, n: usize) {
-    let h = unsafe { &mut *h };
+pub unsafe extern "C" fn bayon_push(h: *mut Handle, samples: *const f32, n: usize) {
     let audio = unsafe { std::slice::from_raw_parts(samples, n) };
-    if let Some(e) = h.engine.as_mut() {
-        e.push(audio, &mut h.out);
-    }
-    h.drain();
+    unsafe { &mut *h }.push(audio);
 }
 
 fn write(text: &str, buf: *mut c_char, cap: usize) -> usize {
@@ -237,7 +265,7 @@ fn write(text: &str, buf: *mut c_char, cap: usize) -> usize {
 /// # Safety
 /// `buf` has room for `cap` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_text(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
+pub unsafe extern "C" fn bayon_text(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
     write(&unsafe { &*h }.text(), buf, cap)
 }
 
@@ -258,12 +286,12 @@ fn take_lines(s: &mut String, max: usize) -> String {
 }
 
 /// Final words since the last call, one `start \t end \t text` line each (s from the beginning of the
-/// recording). Call again until it returns 0. Words are kept after `uzstt_end`, until `uzstt_begin`.
+/// recording). Call again until it returns 0. Words are kept after `bayon_end`, until `bayon_begin`.
 ///
 /// # Safety
 /// `buf` has room for `cap` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_words(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
+pub unsafe extern "C" fn bayon_words(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
     let lines = take_lines(&mut unsafe { &mut *h }.words, cap.saturating_sub(1));
     write(&lines, buf, cap)
 }
@@ -273,7 +301,7 @@ pub unsafe extern "C" fn uzstt_words(h: *mut Handle, buf: *mut c_char, cap: usiz
 /// # Safety
 /// `buf` has room for `cap` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_partial(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
+pub unsafe extern "C" fn bayon_partial(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
     write(unsafe { &*h }.partial.trim(), buf, cap)
 }
 
@@ -282,17 +310,8 @@ pub unsafe extern "C" fn uzstt_partial(h: *mut Handle, buf: *mut c_char, cap: us
 /// # Safety
 /// `buf` has room for `cap` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uzstt_end(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
-    let h = unsafe { &mut *h };
-    if let Some(mut e) = h.engine.take() {
-        e.finish(&mut h.out);
-    }
-    h.drain();
-    // anything still partial after finish is kept
-    let text = h.text();
-    h.committed.clear();
-    h.partial.clear();
-    write(&text, buf, cap)
+pub unsafe extern "C" fn bayon_end(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
+    write(&unsafe { &mut *h }.end(), buf, cap)
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ final class DeliveryTests: XCTestCase {
     }
 
     func testTheOldSwitchIsUnderstood() throws {
-        let name = "uzstt-tests"
+        let name = "bayon-tests"
         let d = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { d.removePersistentDomain(forName: name) }
         XCTAssertEqual(Delivery.chosen(in: d), .end)

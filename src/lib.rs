@@ -1,4 +1,4 @@
-//! Engine library: used by the `uzstt` CLI and by the macOS app through the C API (`capi`).
+//! Engine library: used by the `bayon` CLI and by the macOS app through the C API (`capi`).
 
 pub mod alphabet;
 pub mod capi;

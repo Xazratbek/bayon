@@ -12,7 +12,7 @@ final class LocalSTTServer: @unchecked Sendable {
 
     private var listener: NWListener?
     private var recorder: STT?
-    private let queue = DispatchQueue(label: "uzstt.server")
+    private let queue = DispatchQueue(label: "bayon.server")
     private let busy = DispatchSemaphore(value: 1)
 
     func start(models: SpeechModels) {
@@ -71,7 +71,7 @@ final class LocalSTTServer: @unchecked Sendable {
         let parts = first.split(separator: " ").map(String.init)
         let (method, path) = (parts.first ?? "", parts.count > 1 ? parts[1] : "")
         if method == "GET" {
-            return reply(c, 200, path.hasPrefix("/v1/models") ? #"{"object":"list","data":[{"id":"uzstt","object":"model"}]}"# : #"{"status":"ok"}"#)
+            return reply(c, 200, path.hasPrefix("/v1/models") ? #"{"object":"list","data":[{"id":"bayon","object":"model"}]}"# : #"{"status":"ok"}"#)
         }
         guard method == "POST", path.hasSuffix("/audio/transcriptions") else { return reply(c, 404, #"{"error":"not found"}"#) }
         guard let type = Self.header("content-type", in: headers),

@@ -1,17 +1,17 @@
 [package]
-name = "uzstt"
+name = "bayon"
 version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Offline Uzbek speech-to-text (also English, Russian, Ukrainian): Silero VAD, TinyLID, TinyASR"
 
 [lib]
-name = "uzstt"
+name = "bayon"
 path = "src/lib.rs"
 crate-type = ["rlib", "staticlib"]
 
 [[bin]]
-name = "uzstt"
+name = "bayon"
 path = "src/main.rs"
 
 [dependencies]

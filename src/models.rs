@@ -83,9 +83,9 @@ pub fn script<'a>(langs: &[&'a str], lang: &'a str) -> &'a str {
     has(lang).or_else(|| has(&latin)).unwrap_or(lang)
 }
 
-/// `explicit` or `UZSTT_MODELS`, else `models` in the first of: current folder, the program's folder, the source folder.
+/// `explicit` or `BAYON_MODELS`, else `models` in the first of: current folder, the program's folder, the one above it, the source folder.
 pub fn find_dir(explicit: Option<PathBuf>) -> Result<PathBuf, String> {
-    if let Some(dir) = explicit.or_else(|| std::env::var_os("UZSTT_MODELS").map(PathBuf::from)) {
+    if let Some(dir) = explicit.or_else(|| std::env::var_os("BAYON_MODELS").map(PathBuf::from)) {
         return Ok(dir);
     }
     let exe_dir = std::env::current_exe()
@@ -93,7 +93,8 @@ pub fn find_dir(explicit: Option<PathBuf>) -> Result<PathBuf, String> {
         .and_then(|p| p.parent().map(Path::to_path_buf));
     [
         std::env::current_dir().ok(),
-        exe_dir,
+        exe_dir.clone(),
+        exe_dir.and_then(|d| d.parent().map(Path::to_path_buf)),
         Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
     ]
     .into_iter()
@@ -101,7 +102,7 @@ pub fn find_dir(explicit: Option<PathBuf>) -> Result<PathBuf, String> {
     .map(|d| d.join("models"))
     .find(|d| find(d, "silero-vad").is_some())
     .ok_or_else(|| {
-        "modellar topilmadi: scripts/setup.sh ni ishga tushiring (yoki --models <papka>, UZSTT_MODELS)".into()
+        "modellar topilmadi: scripts/setup.sh ni ishga tushiring (yoki --models <papka>, BAYON_MODELS)".into()
     })
 }
 

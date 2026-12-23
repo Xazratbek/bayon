@@ -2,13 +2,13 @@
 
 use std::path::PathBuf;
 
-use uzstt::alphabet::Alphabet;
+use bayon::alphabet::Alphabet;
 
 use crate::engine::{LANGS, known};
 
-pub const HELP: &str = "uzstt — oflayn nutqni matnga aylantirish (uz, en, ru, uk)
+pub const HELP: &str = "bayon — oflayn nutqni matnga aylantirish (uz, en, ru, uk)
 
-Ishlatish: uzstt [TIL] [sozlamalar]
+Ishlatish: bayon [TIL] [sozlamalar]
 
   TIL                 uz | en | ru | uk (berilmasa avtomatik aniqlanadi)
   -f, --file WAV      mikrofon o‘rniga WAV fayl
@@ -18,7 +18,7 @@ Ishlatish: uzstt [TIL] [sozlamalar]
   -l, --lugat FAYL    o‘z ism va atamalaringiz, har qatorda bittadan
   -d, --device NOM    mikrofon (nomining bir qismi)
       --list-devices  mikrofonlar ro‘yxati
-  -m, --models PAPKA  model fayllari (yoki UZSTT_MODELS)
+  -m, --models PAPKA  model fayllari (yoki BAYON_MODELS)
       --serve PORT    127.0.0.1:PORT da OpenAI-mos server (POST /v1/audio/transcriptions)
   -h, --help          yordam
 

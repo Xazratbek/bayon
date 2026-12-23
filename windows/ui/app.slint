@@ -1,0 +1,264 @@
+import { Button, CheckBox, ComboBox, GroupBox, ScrollView, Switch, TabWidget, TextEdit, Palette, LineEdit } from "std-widgets.slint";
+import { Overlay } from "overlay.slint";
+export { Overlay }
+
+export global Ui {
+    // indexes into the choices below, in this order in main.rs
+    in-out property <int> key;
+    in-out property <int> trigger;
+    in-out property <int> delivery;
+    in-out property <int> language;
+    in-out property <int> alphabet;
+    in-out property <bool> live-text;
+    in-out property <bool> sound;
+    in-out property <bool> autostart;
+    in-out property <bool> check-updates;
+    in-out property <string> words;
+    in property <string> version;
+    // empty: this is the newest one, as far as is known
+    in property <string> newer;
+    in property <string> problem;
+
+    out property <[string]> keys: ["O‘ng Ctrl", "O‘ng Alt", "F9"];
+    out property <[string]> triggers: ["Bosib turib", "Bosib qo‘yib"];
+    out property <[string]> deliveries: ["Gapirib bo‘lgach", "Jonli", "Avval ko‘rsatib", "Faqat bufer"];
+    out property <[string]> languages: ["O‘zbekcha", "English", "Русский", "Українська", "Avto"];
+    out property <[string]> alphabets: ["Eski lotin (sh, ch, o')", "Yangi lotin (ş, ç, ö)", "Kirill (ш, ч, ў)"];
+
+    pure public function hint() -> string {
+        return trigger == 0 ? keys[key] + "’ni bosib turib gapiring, qo‘yib yuborsangiz tugaydi."
+            : keys[key] + "’ni bir marta bosib gapiring, yana bossangiz tugaydi. Esc bekor qiladi.";
+    }
+    pure public function note() -> string {
+        return delivery == 0 ? "Matn kursor turgan joyga birdaniga kiritiladi."
+            : delivery == 1 ? "So‘zlar kursor turgan joyga darrov yoziladi va gap davomida to‘g‘rilanib boradi. Tugma yoki sichqoncha bosilsa, yozish to‘xtaydi."
+            : delivery == 2 ? "Matn ekrandagi katakda chiqadi, uni tuzatish mumkin. Enter kiritadi, Esc bekor qiladi."
+            : "Matnni o‘zingiz Ctrl+V bilan qo‘yasiz.";
+    }
+
+    callback changed();
+    callback open(string);
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 16px;
+    alignment: space-between;
+    Text {
+        text: root.label;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    @children
+}
+
+component Choice inherits Row {
+    in property <[string]> model;
+    in-out property <int> value;
+    ComboBox {
+        width: 230px;
+        model: root.model;
+        current-index <=> root.value;
+        accessible-label: root.label;
+        selected => { Ui.changed(); }
+    }
+}
+
+component OnOff inherits Row {
+    in-out property <bool> value;
+    Switch {
+        checked <=> root.value;
+        accessible-label: root.label;
+        toggled => { Ui.changed(); }
+    }
+}
+
+component Note inherits Text {
+    wrap: word-wrap;
+    color: Palette.foreground.transparentize(35%);
+    font-size: 12px;
+}
+
+component Page inherits ScrollView {
+    VerticalLayout {
+        width: root.visible-width;
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+        @children
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Bayon — sozlamalar";
+    icon: @image-url("../../app/icon/icon.png");
+    preferred-width: 560px;
+    preferred-height: 600px;
+    min-width: 480px;
+    min-height: 420px;
+    default-font-family: "Segoe UI Variable Text";
+    in-out property <int> tab;
+
+    TabWidget {
+        current-index <=> root.tab;
+        Tab {
+            title: "Umumiy";
+            Page {
+                HorizontalLayout {
+                    spacing: 14px;
+                    Image { source: @image-url("../../app/icon/icon.png"); width: 56px; height: 56px; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: "Gapiring, Bayon yozadi"; font-size: 18px; font-weight: 600; }
+                        Text { text: Ui.hint(); wrap: word-wrap; }
+                    }
+                }
+                if Ui.problem != "": Rectangle {
+                    background: #b3261e.transparentize(85%);
+                    border-radius: 8px;
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+                        Text { text: Ui.problem; wrap: word-wrap; vertical-alignment: center; }
+                        Button { text: "Ochish"; clicked => { Ui.open("ms-settings:privacy-microphone"); } }
+                    }
+                }
+                GroupBox {
+                    title: "Diktovka";
+                    VerticalLayout {
+                        spacing: 10px;
+                        Choice { label: "Tugma"; model: Ui.keys; value <=> Ui.key; }
+                        Choice { label: "Gapirish"; model: Ui.triggers; value <=> Ui.trigger; }
+                        Choice { label: "Matn"; model: Ui.deliveries; value <=> Ui.delivery; }
+                        Note { text: Ui.note(); }
+                    }
+                }
+                GroupBox {
+                    title: "Til";
+                    VerticalLayout {
+                        spacing: 10px;
+                        Choice { label: "Gapirish tili"; model: Ui.languages; value <=> Ui.language; }
+                        Choice { label: "Alifbo"; model: Ui.alphabets; value <=> Ui.alphabet; }
+                        Note { text: "Til tanlansa matn darrov chiqadi. Avto rejimda birinchi soniyalarda kutish bor. Alifbo faqat o‘zbekcha matnga tegishli."; }
+                    }
+                }
+                GroupBox {
+                    title: "Boshqalar";
+                    VerticalLayout {
+                        spacing: 10px;
+                        OnOff { label: "Jonli matnni ko‘rsatish"; value <=> Ui.live-text; }
+                        OnOff { label: "Boshlanganda tovush chiqarish"; value <=> Ui.sound; }
+                        OnOff { label: "Kompyuter yonganda ochish"; value <=> Ui.autostart; }
+                    }
+                }
+            }
+        }
+        Tab {
+            title: "Lug‘at";
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text { text: "Ism va atamalar, har qatorda bittadan"; font-weight: 600; }
+                TextEdit {
+                    vertical-stretch: 1;
+                    text <=> Ui.words;
+                    accessible-label: "Ism va atamalar";
+                    edited => { Ui.changed(); }
+                }
+                Note { text: "Ismlar, joylar, mahsulot nomlari. Qo‘shimchasiz yozing: “Dilnoza” yetarli, “Dilnozaga” ham to‘g‘ri chiqadi. Oddiy so‘zlarni qo‘shmang, ularga o‘xshash so‘zlar almashib ketadi. 4 harfdan qisqasi hisobga olinmaydi."; }
+            }
+        }
+        Tab {
+            title: "Dastur haqida";
+            Page {
+                Row { label: "Versiya"; Text { text: Ui.version; vertical-alignment: center; } }
+                Row { label: "Litsenziya"; Text { text: "GPL-3.0"; vertical-alignment: center; } }
+                Note { text: "Ovoz va matn kompyuterdan chiqmaydi: nutq shu yerda, internetsiz matnga aylanadi."; }
+                GroupBox {
+                    title: "Yangilanish";
+                    VerticalLayout {
+                        spacing: 10px;
+                        OnOff { label: "Yangi versiyani tekshirish"; value <=> Ui.check-updates; }
+                        if Ui.newer != "": Row {
+                            label: "Yangi versiya bor: " + Ui.newer;
+                            Button { text: "Yuklab olish"; primary: true; clicked => { Ui.open("https://github.com/Xazratbek/bayon/releases/latest"); } }
+                        }
+                        Note { text: "Faqat GitHub’dan yangi versiya bor-yo‘qligi so‘raladi."; }
+                    }
+                }
+                GroupBox {
+                    title: "Ishlatilgan loyihalar";
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for p in [
+                            { name: "tinyasr — nutqni va tilni aniqlash, modellar (GPL-3.0)", url: "https://github.com/dkaraush/tinyasr" },
+                            { name: "lotin-kirill — kirill imlosi so‘zlari (MIT)", url: "https://github.com/diyorbek/lotin-kirill" },
+                            { name: "Silero VAD — nutq va jimlik (MIT)", url: "https://github.com/snakers4/silero-vad" },
+                            { name: "Slint — oynalar (GPL-3.0)", url: "https://slint.dev" },
+                        ]: TouchArea {
+                            height: link.preferred-height + 6px;
+                            mouse-cursor: pointer;
+                            accessible-role: button;
+                            accessible-label: p.name;
+                            accessible-action-default => { self.clicked(); }
+                            clicked => { Ui.open(p.url); }
+                            link := Text {
+                                x: 0;
+                                text: p.name;
+                                color: parent.has-hover ? Palette.accent-background : Palette.foreground;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("../../app/icon/icon.png");
+    tooltip: "Bayon";
+    callback settings();
+    callback quit();
+    Menu {
+        MenuItem { title: Ui.hint(); enabled: false; }
+        MenuSeparator { }
+        Menu {
+            title: "Gapirish";
+            for name[i] in Ui.triggers: MenuItem {
+                title: name;
+                checkable: true;
+                checked: Ui.trigger == i;
+                activated => { Ui.trigger = i; Ui.changed(); }
+            }
+        }
+        Menu {
+            title: "Matn";
+            for name[i] in Ui.deliveries: MenuItem {
+                title: name;
+                checkable: true;
+                checked: Ui.delivery == i;
+                activated => { Ui.delivery = i; Ui.changed(); }
+            }
+        }
+        Menu {
+            title: "Alifbo";
+            for name[i] in Ui.alphabets: MenuItem {
+                title: name;
+                checkable: true;
+                checked: Ui.alphabet == i;
+                activated => { Ui.alphabet = i; Ui.changed(); }
+            }
+        }
+        MenuSeparator { }
+        MenuItem { title: "Sozlamalar…"; activated => { root.settings(); } }
+        MenuItem {
+            title: Ui.newer == "" ? "Versiya " + Ui.version : "Yangi versiya: " + Ui.newer;
+            enabled: Ui.newer != "";
+            activated => { Ui.open("https://github.com/Xazratbek/bayon/releases/latest"); }
+        }
+        MenuItem { title: "Chiqish"; activated => { root.quit(); } }
+    }
+}

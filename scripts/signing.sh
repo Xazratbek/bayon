@@ -10,11 +10,11 @@
 #   scripts/signing.sh restore FILE    put them back on another Mac
 #   scripts/signing.sh github          both keys into this repository's GitHub Actions secrets: releases can then be made
 #                                      on GitHub without this Mac. Nobody can read a secret back, not even you.
-#   scripts/signing.sh import          for GitHub Actions: the certificate from UZSTT_P12 and UZSTT_P12_PASSWORD
+#   scripts/signing.sh import          for GitHub Actions: the certificate from BAYON_P12 and BAYON_P12_PASSWORD
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source app/release.conf
-DIR="${UZSTT_SIGNING:-$HOME/.config/uzstt-signing}"
+DIR="${BAYON_SIGNING:-$HOME/.config/uzstt-signing}"
 KEYCHAIN="$DIR/release.keychain-db"
 KEYS=app/.build/artifacts/sparkle/Sparkle/bin/generate_keys
 umask 077
@@ -32,12 +32,12 @@ keychain() {
 }
 
 need() { [ -s "$DIR/release.p12" ] || { echo "sertifikat yo'q: avval scripts/signing.sh create" >&2; exit 1; }; }
-# the password of a backup file: typed, or UZSTT_BACKUP_PASSWORD
+# the password of a backup file: typed, or BAYON_BACKUP_PASSWORD
 password() {
-  [ -n "${UZSTT_BACKUP_PASSWORD:-}" ] || read -rs -p "zaxira fayl paroli: " UZSTT_BACKUP_PASSWORD
+  [ -n "${BAYON_BACKUP_PASSWORD:-}" ] || read -rs -p "zaxira fayl paroli: " BAYON_BACKUP_PASSWORD
   echo
-  [ "${#UZSTT_BACKUP_PASSWORD}" -ge 8 ] || { echo "parol kamida 8 belgi bo'lsin" >&2; exit 1; }
-  export UZSTT_BACKUP_PASSWORD
+  [ "${#BAYON_BACKUP_PASSWORD}" -ge 8 ] || { echo "parol kamida 8 belgi bo'lsin" >&2; exit 1; }
+  export BAYON_BACKUP_PASSWORD
 }
 sparkle_key() { # to a file: generate_keys does not write to a pipe
   [ -x "$KEYS" ] || { echo "avval app/build.sh ni ishga tushiring" >&2; exit 1; }
@@ -69,7 +69,7 @@ backup)
   trap 'rm -rf "$tmp"' EXIT
   cp "$DIR/release.p12" "$DIR/password" "$tmp/"
   sparkle_key "$tmp/sparkle"
-  tar -C "$tmp" -cf - release.p12 password sparkle | /usr/bin/openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -pass env:UZSTT_BACKUP_PASSWORD -salt -out "$out"
+  tar -C "$tmp" -cf - release.p12 password sparkle | /usr/bin/openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BAYON_BACKUP_PASSWORD -salt -out "$out"
   echo "tayyor: $out"
   ;;
 restore)
@@ -78,7 +78,7 @@ restore)
   password
   mkdir -p "$DIR"
   trap 'rm -f "$DIR/sparkle"' EXIT
-  /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:UZSTT_BACKUP_PASSWORD -in "$in" | tar -C "$DIR" -xf -
+  /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BAYON_BACKUP_PASSWORD -in "$in" | tar -C "$DIR" -xf -
   keychain
   # a Mac that still has the key keeps it
   [ "$("$KEYS" -p 2>/dev/null)" = "$SPARKLE_PUBLIC_KEY" ] || "$KEYS" -f "$DIR/sparkle"
@@ -89,14 +89,14 @@ github)
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   sparkle_key "$tmp/sparkle"
-  base64 < "$DIR/release.p12" | gh secret set UZSTT_P12 --repo "$GITHUB_REPO"
-  gh secret set UZSTT_P12_PASSWORD --repo "$GITHUB_REPO" < "$DIR/password"
+  base64 < "$DIR/release.p12" | gh secret set BAYON_P12 --repo "$GITHUB_REPO"
+  gh secret set BAYON_P12_PASSWORD --repo "$GITHUB_REPO" < "$DIR/password"
   gh secret set SPARKLE_PRIVATE_KEY --repo "$GITHUB_REPO" < "$tmp/sparkle"
   ;;
 import)
   mkdir -p "$DIR"
-  base64 --decode <<< "${UZSTT_P12:?}" > "$DIR/release.p12"
-  printf %s "${UZSTT_P12_PASSWORD:?}" > "$DIR/password"
+  base64 --decode <<< "${BAYON_P12:?}" > "$DIR/release.p12"
+  printf %s "${BAYON_P12_PASSWORD:?}" > "$DIR/password"
   keychain
   ;;
 *)

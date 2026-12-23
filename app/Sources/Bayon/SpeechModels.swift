@@ -1,4 +1,4 @@
-import CUzSTT
+import CBayon
 import Foundation
 
 /// The speech models, loaded once and shared by dictation and the local server.
@@ -9,14 +9,14 @@ final class SpeechModels: @unchecked Sendable {
 
     /// Reads the files: call it off the main thread.
     init?(dir: String) {
-        guard let h = uzstt_open(dir, nil) else { return nil }
+        guard let h = bayon_open(dir, nil) else { return nil }
         base = h
     }
 
-    deinit { uzstt_close(base) }
+    deinit { bayon_close(base) }
 
     /// `lang`: "uz", "en", "ru", "uk", or nil when the language has to be heard first.
     func recorder(lang: String?) -> STT? {
-        uzstt_share(base, lang).map(STT.init(handle:))
+        bayon_share(base, lang).map(STT.init(handle:))
     }
 }

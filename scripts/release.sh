@@ -1,13 +1,13 @@
 #!/bin/bash
-# Makes dist/UzSTT.dmg; with --publish also puts it on GitHub Releases and announces it in appcast.xml.
+# Makes dist/Bayon.dmg; with --publish also puts it on GitHub Releases and announces it in appcast.xml.
 #   scripts/release.sh                       DMG only, nothing leaves this Mac
 #   scripts/release.sh --publish             the whole release (asks before sending)
 # The news is the part of CHANGELOG.md for this version. On GitHub: Actions -> Reliz -> Run workflow does the same.
 # Before a release raise CFBundleShortVersionString and CFBundleVersion in app/Info.plist.
-#   UZSTT_SIGN     "Developer ID Application: …" (without it Gatekeeper warns on other Macs)
+#   BAYON_SIGN     "Developer ID Application: …" (without it Gatekeeper warns on other Macs)
 #   SPARKLE_PRIVATE_KEY   where there is no Keychain with the key (GitHub Actions)
-#   UZSTT_YES=1           does not ask
-#   UZSTT_NOTARY   a keychain profile made with: xcrun notarytool store-credentials
+#   BAYON_YES=1           does not ask
+#   BAYON_NOTARY   a keychain profile made with: xcrun notarytool store-credentials
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source app/release.conf
@@ -32,24 +32,24 @@ if [ "$PUBLISH" = "--publish" ]; then
 fi
 
 app/build.sh
-APP=dist/UzSTT.app
-DMG=dist/UzSTT.dmg
-if [ -n "${UZSTT_NOTARY:-}" ]; then
+APP=dist/Bayon.app
+DMG=dist/Bayon.dmg
+if [ -n "${BAYON_NOTARY:-}" ]; then
   ditto -c -k --keepParent "$APP" dist/notary.zip
-  xcrun notarytool submit dist/notary.zip --keychain-profile "$UZSTT_NOTARY" --wait
+  xcrun notarytool submit dist/notary.zip --keychain-profile "$BAYON_NOTARY" --wait
   xcrun stapler staple "$APP"
   rm dist/notary.zip
 fi
 rm -f "$DMG"
-rm -rf dist/dmg && mkdir dist/dmg && ditto "$APP" dist/dmg/UzSTT.app
+rm -rf dist/dmg && mkdir dist/dmg && ditto "$APP" dist/dmg/Bayon.app
 # --skip-jenkins: no Finder window is opened to arrange the icons
-create-dmg --volname UzSTT --app-drop-link 480 170 --skip-jenkins "$DMG" dist/dmg >/dev/null
+create-dmg --volname Bayon --app-drop-link 480 170 --skip-jenkins "$DMG" dist/dmg >/dev/null
 rm -rf dist/dmg
 echo "tayyor: $DMG ($VERSION, build $BUILD)"
 [ "$PUBLISH" = "--publish" ] || exit 0
 
 # another certificate would be another app: macOS would ask every user for the permissions again
-codesign -d -r- "$APP" 2>/dev/null | grep -qi "$SIGN_CERT" || [ -n "${UZSTT_SIGN:-}" ] || {
+codesign -d -r- "$APP" 2>/dev/null | grep -qi "$SIGN_CERT" || [ -n "${BAYON_SIGN:-}" ] || {
   echo "ilova reliz sertifikati bilan imzolanmagan: scripts/signing.sh" >&2
   exit 1
 }
@@ -60,7 +60,7 @@ if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
 else
   SIGNED=$("$SIGN_UPDATE" "$DMG")
 fi
-if [ -z "${UZSTT_YES:-}" ]; then
+if [ -z "${BAYON_YES:-}" ]; then
   read -r -p "$GITHUB_REPO ga v$VERSION chiqarilsinmi? (ha/yo'q) " yes
   [ "$yes" = "ha" ] || exit 1
 fi
@@ -74,7 +74,7 @@ VERSION=$VERSION BUILD=$BUILD REPO=$GITHUB_REPO SIGNED=$SIGNED DATE=$(LC_ALL=C d
       <sparkle:shortVersionString>$ENV{VERSION}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>https://github.com/$ENV{REPO}/releases/tag/v$ENV{VERSION}</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/$ENV{REPO}/releases/download/v$ENV{VERSION}/UzSTT.dmg" type="application/octet-stream" $ENV{SIGNED} />
+      <enclosure url="https://github.com/$ENV{REPO}/releases/download/v$ENV{VERSION}/Bayon.dmg" type="application/octet-stream" $ENV{SIGNED} />
     </item>
 }s' appcast.xml
 git add appcast.xml

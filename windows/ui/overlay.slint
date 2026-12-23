@@ -1,0 +1,119 @@
+import { Button, TextEdit, Palette } from "std-widgets.slint";
+
+// The voice as the bars of the logo; the middle one is the cursor.
+component Wave inherits Rectangle {
+    in property <float> level;
+    in property <bool> thinking;
+    width: 34px;
+    height: 30px;
+    for size[i] in [0.45, 0.75, 1.0, 0.75, 0.45]: Rectangle {
+        property <float> wave: 0.5 + 0.5 * sin(animation-tick() / 1ms * (root.thinking ? 0.36deg : 0.5deg) + i * 60deg);
+        property <float> grow: root.thinking ? 0.35 + 0.65 * wave : min(1, 0.35 + root.level * 1.6 * (0.6 + 0.4 * wave));
+        x: i * 7.5px;
+        width: 4px;
+        height: max(4px, root.height * size * grow);
+        y: (root.height - self.height) / 2;
+        border-radius: 2px;
+        background: i == 2 ? #f6b73c : #f4f1e8;
+    }
+}
+
+export component Overlay inherits Window {
+    title: "Bayon";
+    no-frame: true;
+    always-on-top: true;
+    background: #0b3f49;
+    default-font-family: "Segoe UI Variable Text";
+    width: 440px;
+    height: content.preferred-height;
+
+    in property <string> label;
+    in property <float> level;
+    in property <bool> thinking;
+    in property <bool> recording;
+    in property <bool> review;
+    in-out property <string> words;
+    callback stop();
+    callback accept(string);
+    callback drop();
+
+    public function edit() {
+        box.focus();
+    }
+
+    // the box and its buttons are drawn for a dark surface
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    content := VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            height: 32px;
+            Wave { y: 1px; level: root.level; thinking: root.thinking; }
+            Text {
+                text: root.label;
+                color: white;
+                font-size: 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            if root.recording: TouchArea {
+                width: 32px;
+                accessible-role: button;
+                accessible-label: "To‘xtatish";
+                accessible-action-default => { root.stop(); }
+                clicked => { root.stop(); }
+                Rectangle {
+                    border-radius: 16px;
+                    background: parent.has-hover ? #ffffff : #f4f1e8;
+                    Rectangle { width: 11px; height: 11px; border-radius: 3px; background: #0b3f49; }
+                }
+            }
+        }
+        if !root.review && root.words != "": Text {
+            text: root.words;
+            color: #f4f1e8;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        VerticalLayout {
+            visible: root.review;
+            height: root.review ? 140px : 0px;
+            spacing: 10px;
+            box := TextEdit {
+                height: 98px;
+                text <=> root.words;
+                font-size: 14px;
+                accessible-label: "Aytilgan matn";
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        root.drop();
+                        return EventResult.accept;
+                    }
+                    // Shift+Enter is a new line
+                    if (e.text == Key.Return && !e.modifiers.shift) {
+                        root.accept(root.words);
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                height: 32px;
+                Text {
+                    text: "Yana gapirsangiz, davomiga qo‘shiladi";
+                    color: #f4f1e8.transparentize(30%);
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button { text: "Bekor"; clicked => { root.drop(); } }
+                Button { text: "Kiritish"; primary: true; clicked => { root.accept(root.words); } }
+            }
+        }
+    }
+}

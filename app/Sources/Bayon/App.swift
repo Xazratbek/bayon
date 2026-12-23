@@ -67,9 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(NSMenuItem(title: "Chiqish", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "UzSTT")
-        image?.isTemplate = true
-        statusItem?.button?.image = image
+        statusItem?.button?.image = Mark.menuBar
         statusItem?.menu = menu
     }
 
@@ -118,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showSettings(_ tab: SettingsTab) {
         let w = settingsWindow ?? AppWindow(SettingsView(state: state, tab: tab), title: "Sozlamalar",
-                                            size: NSSize(width: 700, height: 560), name: "UzSTTSettings")
+                                            size: NSSize(width: 700, height: 560), name: "BayonSettings")
         settingsWindow = w
         w.show()
     }

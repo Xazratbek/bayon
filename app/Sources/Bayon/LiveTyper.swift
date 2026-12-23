@@ -9,7 +9,7 @@ final class LiveTyper: @unchecked Sendable {
     /// Marks our own key presses, so that they do not count as the user's.
     static let tag: Int64 = 0x757A
 
-    private let queue = DispatchQueue(label: "uzstt.typer", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "bayon.typer", qos: .userInteractive)
     private let lock = NSLock()
     private var stopped = false
     /// Asks for the newest text only: older ones waiting in the queue are skipped.

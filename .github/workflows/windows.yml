@@ -1,0 +1,47 @@
+# Bayon.exe and its installer: built, installed and used on a real Windows. The installer is kept for the release.
+name: Windows
+on:
+  push:
+    branches: [main, windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  app:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+            target
+          key: windows-${{ hashFiles('**/Cargo.lock') }}
+      - run: scripts/setup.sh
+      - run: cargo test --release --manifest-path windows/Cargo.toml
+        env:
+          # the same as in scripts/windows.sh, so that nothing is built twice
+          RUSTFLAGS: -C target-feature=+crt-static
+      - run: scripts/windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bayon-Setup
+          path: dist/Bayon-Setup.exe
+      - run: scripts/fleurs.sh
+      - name: Foydalanuvchidek sinash
+        run: |
+          pip install --quiet pillow
+          PYTHONUTF8=1 python windows/try.py dist/Bayon-Setup.exe bench/data/dev.tsv bench/data/dev shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots

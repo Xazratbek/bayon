@@ -2,8 +2,8 @@
 
 Offline Uzbek speech-to-text for macOS (also English, Russian, Ukrainian). One Rust engine, two front ends:
 
-- `uzstt`: terminal CLI (microphone, WAV file, local server).
-- `UzSTT.app`: menu bar app. Hold Option, speak, let go: the text is pasted where the cursor is.
+- `bayon`: terminal CLI (microphone, WAV file, local server).
+- `Bayon.app`: menu bar app. Hold Option, speak, let go: the text is pasted where the cursor is.
 
 User-facing strings and `README.md` are in Uzbek; code and comments in English.
 
@@ -11,16 +11,16 @@ User-facing strings and `README.md` are in Uzbek; code and comments in English.
 
 ```sh
 scripts/setup.sh                       # libraries (vendor/) and models (models/); neither is in git
-cargo build --release                  # engine + CLI, also target/release/libuzstt.a for the app
+cargo build --release                  # engine + CLI, also target/release/libbayon.a for the app
 cargo test --release                   # cargo test --release engine::tests for one module
 cargo clippy --release --all-targets
-(cd app && swift test -c release)      # needs libuzstt.a
-app/build.sh                           # dist/UzSTT.app; --install also replaces /Applications/UzSTT.app
+(cd app && swift test -c release)      # needs libbayon.a
+app/build.sh                           # dist/Bayon.app; --install also replaces /Applications/Bayon.app
 scripts/fleurs.sh                      # labelled speech for the benchmark (bench/data)
 cargo run --release --example bench -- bench/data/dev.tsv bench/data/dev   # word and character errors
 ```
 
-Look at the UI without microphone and hotkey: `dist/UzSTT.app/Contents/MacOS/UzSTT --quiet --background --settings general`
+Look at the UI without microphone and hotkey: `dist/Bayon.app/Contents/MacOS/Bayon --quiet --background --settings general`
 (or `words`, `permissions`), `--quiet --overlay "matn"`, `--quiet --review "matn"`. A whole dictation from a 16-bit WAV:
 `--quiet --say x.wav -delivery jonli -alphabet kirill` types into the app in front; `--type-into com.apple.TextEdit` sends
 live words to that app in the background (Accessibility path only, key presses need the app in front).
@@ -34,8 +34,8 @@ Audio -> `segment.rs` (Silero VAD, start and end of an utterance) -> `engine.rs`
   the app defaults to `uz`.
 - `tinyasr::Options` in `engine.rs::talk` needs the real clock: without it decoding looks slow and partials lag.
 - The engine takes 16 kHz mono f32; `resample.rs` converts for the CLI, `AudioCapture.swift` for the app.
-- `capi.rs` and `app/Sources/CUzSTT/include/uzstt.h` are kept in sync by hand. `uzstt_open` leaks the models on purpose.
-  One handle, one thread at a time; `uzstt_share` gives another handle on the same models.
+- `capi.rs` and `app/Sources/CBayon/include/bayon.h` are kept in sync by hand. `bayon_open` leaks the models on purpose.
+  One handle, one thread at a time; `bayon_share` gives another handle on the same models.
 - App: `Hotkey` (listen-only event tap) -> `AppState` -> `AudioCapture` -> `STT` (serial queue) -> `Inserter` (clipboard +
   Cmd-V, then the old clipboard back) and `Overlay`/`OverlayView`/`CompanionHUD`.
 - Alphabets (`src/alphabet.rs`; the names `eski`, `yangi`, `kirill` are shared with `DictationCore/Alphabet.swift`) apply to
@@ -52,7 +52,7 @@ Audio -> `segment.rs` (Silero VAD, start and end of an utterance) -> `engine.rs`
 ## Gotchas
 
 - Permissions: Microphone, Accessibility (paste), Input Monitoring (hotkey). An ad hoc signature loses them on every
-  build; set `UZSTT_SIGN` to a signing identity of your own.
+  build; set `BAYON_SIGN` to a signing identity of your own.
 - Never touch `AVAudioEngine.inputNode` at launch: it blocks startup.
 - SwiftPM writes the deployment target as the SDK version and macOS then draws the app in the old style; `app/build.sh`
   corrects it with `vtool`.

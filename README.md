@@ -1,11 +1,11 @@
-# UzSTT
+# Bayon
 
 Mac uchun oflayn o‘zbekcha nutqni matnga aylantirgich. **Option** tugmasini bosib turing, gapiring, qo‘yib yuboring: matn kursor turgan joyga yoziladi. Eski lotin, yangi lotin yoki kirill alifbosida, xohlasangiz gapirayotganingizda jonli. Internet, hisob va API kalit kerak emas, ovoz Mac’dan chiqmaydi.
 
 Ikki qismi bor, ikkalasi bitta Rust dvigatelida ishlaydi:
 
-- **UzSTT.app** — menyu qatoridagi ilova, istalgan ilovada diktovka qiladi.
-- **uzstt** — terminal dasturi: mikrofon, WAV fayl yoki lokal server.
+- **Bayon.app** — menyu qatoridagi ilova, istalgan ilovada diktovka qiladi.
+- **bayon** — terminal dasturi: mikrofon, WAV fayl yoki lokal server.
 
 O‘zbekchadan tashqari ingliz, rus va ukrain tillarini ham taniydi.
 
@@ -36,7 +36,7 @@ Bu diktor o‘qigan toza nutq. Erkin suhbat va sheva o‘lchanmagan, ularda xato
 
 ### Tayyor ilova
 
-1. [Releases](https://github.com/Xazratbek/uzbek-stt/releases/latest) sahifasidan `UzSTT.dmg` ni yuklang, oching va UzSTT’ni Applications papkasiga torting.
+1. [Releases](https://github.com/Xazratbek/bayon/releases/latest) sahifasidan `Bayon.dmg` ni yuklang, oching va Bayon’ni Applications papkasiga torting.
 2. Ilovada Apple Developer ID imzosi yo‘q, shuning uchun macOS birinchi ochishda to‘xtatadi. **Tizim sozlamalari → Maxfiylik va xavfsizlik → Baribir ochish** ni bosing.
 3. Ilova so‘ragan ruxsatlarni bering (pastda).
 
@@ -51,12 +51,12 @@ Kerak bo‘ladi:
 - [Rust](https://rustup.rs) 1.88 yoki yangiroq
 
 ```sh
-git clone https://github.com/Xazratbek/uzbek-stt.git
-cd uzbek-stt
+git clone https://github.com/Xazratbek/bayon.git
+cd bayon
 app/build.sh --install
 ```
 
-Birinchi yig‘ishda `scripts/setup.sh` o‘zi ishga tushadi: kutubxonalar (`vendor/`) va modellarni (`models/`) GitHub’dan yuklaydi, taxminan 110 MB. Keyin ilova yig‘iladi, `/Applications/UzSTT.app` ga qo‘yiladi va ochiladi. `--install` siz ilova faqat `dist/` da paydo bo‘ladi.
+Birinchi yig‘ishda `scripts/setup.sh` o‘zi ishga tushadi: kutubxonalar (`vendor/`) va modellarni (`models/`) GitHub’dan yuklaydi, taxminan 110 MB. Keyin ilova yig‘iladi, `/Applications/Bayon.app` ga qo‘yiladi va ochiladi. `--install` siz ilova faqat `dist/` da paydo bo‘ladi.
 
 ### Ruxsatlar
 
@@ -70,7 +70,7 @@ Ilova birinchi ochilganda **Sozlamalar → Ruxsatlar** oynasi chiqadi:
 
 Ruxsat berganingizdan keyin ham Option ishlamasa, ilovani yopib qayta oching.
 
-O‘zingiz yig‘gan ilova vaqtinchalik (ad hoc) imzo oladi, shuning uchun har qayta yig‘ishda macOS ruxsatlarni yana so‘raydi. Buning oldini olish uchun o‘z imzo sertifikatingizni bering: `UZSTT_SIGN="Sertifikat nomi" app/build.sh --install`.
+O‘zingiz yig‘gan ilova vaqtinchalik (ad hoc) imzo oladi, shuning uchun har qayta yig‘ishda macOS ruxsatlarni yana so‘raydi. Buning oldini olish uchun o‘z imzo sertifikatingizni bering: `BAYON_SIGN="Sertifikat nomi" app/build.sh --install`.
 
 ## Ilovadan foydalanish
 
@@ -116,16 +116,16 @@ Boshqa sozlamalar: gapirish tili (tanlansa matn darrov chiqadi, avto rejimda bir
 scripts/setup.sh                      # modellar hali yuklanmagan bo‘lsa
 cargo build --release
 
-target/release/uzstt uz               # mikrofon, o‘zbekcha
-target/release/uzstt                  # til har gapda avtomatik aniqlanadi
-target/release/uzstt uz -f yozuv.wav  # WAV fayl
-target/release/uzstt uz -f yozuv.wav -t -o matn.txt   # vaqtlari bilan, faylga ham
-target/release/uzstt uz | tee matn.txt                # stdout’da faqat yakuniy matn
-target/release/uzstt uz -a kirill                     # alifbo: eski, yangi yoki kirill
-target/release/uzstt uz -f yozuv.wav -l ismlar.txt    # o‘z ism va atamalaringiz
+target/release/bayon uz               # mikrofon, o‘zbekcha
+target/release/bayon                  # til har gapda avtomatik aniqlanadi
+target/release/bayon uz -f yozuv.wav  # WAV fayl
+target/release/bayon uz -f yozuv.wav -t -o matn.txt   # vaqtlari bilan, faylga ham
+target/release/bayon uz | tee matn.txt                # stdout’da faqat yakuniy matn
+target/release/bayon uz -a kirill                     # alifbo: eski, yangi yoki kirill
+target/release/bayon uz -f yozuv.wav -l ismlar.txt    # o‘z ism va atamalaringiz
 ```
 
-Barcha sozlamalar: `uzstt --help`. WAV bo‘lmagan faylni avval aylantiring:
+Barcha sozlamalar: `bayon --help`. WAV bo‘lmagan faylni avval aylantiring:
 
 ```sh
 afconvert -f WAVE -d LEI16@16000 -c 1 kirish.m4a chiqish.wav
@@ -133,7 +133,7 @@ afconvert -f WAVE -d LEI16@16000 -c 1 kirish.m4a chiqish.wav
 
 ## Boshqa dasturlardan ishlatish
 
-`uzstt uz --serve 8178` (yoki ilovadagi “lokal server”) OpenAI’ning transkripsiya API’siga mos server ochadi. U faqat `127.0.0.1` da tinglaydi, tarmoqdan ko‘rinmaydi.
+`bayon uz --serve 8178` (yoki ilovadagi “lokal server”) OpenAI’ning transkripsiya API’siga mos server ochadi. U faqat `127.0.0.1` da tinglaydi, tarmoqdan ko‘rinmaydi.
 
 ```sh
 curl -F file=@yozuv.wav http://127.0.0.1:8178/v1/audio/transcriptions
@@ -145,7 +145,7 @@ Fayl WAV bo‘lishi kerak, 50 MB gacha. Parol yo‘q: shu Mac’dagi istalgan da
 ## Maxfiylik
 
 - Ovoz va matn hech qayerga yuborilmaydi va diskka saqlanmaydi (`-o` bilan o‘zingiz so‘ramasangiz).
-- Jurnal: `~/Library/Logs/UzSTT.log`. Unda faqat ishga tushish, ruxsatlar va xatolar bor, aytgan gaplaringiz yo‘q.
+- Jurnal: `~/Library/Logs/Bayon.log`. Unda faqat ishga tushish, ruxsatlar va xatolar bor, aytgan gaplaringiz yo‘q.
 - Internet faqat `scripts/setup.sh` uchun kerak. Tayyor relizda yangilanish tekshiruvi yoqilgan bo‘lsa, u GitHub’dan versiyani so‘raydi.
 
 ## Qanday ishlaydi
@@ -179,7 +179,7 @@ Til tanlangan bo‘lsa, TinyLID bosqichi tashlab ketiladi. Gapirayotganda matn q
 cargo test --release
 cargo clippy --release --all-targets
 (cd app && swift test -c release)     # avval cargo build --release
-app/build.sh                          # dist/UzSTT.app
+app/build.sh                          # dist/Bayon.app
 ```
 
 ### Aniqlikni o‘lchash
@@ -197,7 +197,7 @@ cargo run --release --example bench -- bench/data/dev.tsv bench/data/dev
 2. `app/Info.plist` da `CFBundleShortVersionString` va `CFBundleVersion` ni oshiring, commit qiling.
 3. `scripts/release.sh` faqat DMG yasaydi (`brew install create-dmg` kerak). `scripts/release.sh --publish yangiliklar.md` uni GitHub Releases’ga qo‘yadi va `appcast.xml` ni yangilaydi: o‘rnatilgan ilovalar yangi versiyani shundan biladi.
 
-Boshqa Mac’larda ogohlantirishsiz ochilishi uchun Apple Developer ID imzosi va notarizatsiya kerak (`UZSTT_SIGN`, `UZSTT_NOTARY`, skript boshida yozilgan). Ularsiz foydalanuvchi ilovani birinchi marta **Tizim sozlamalari → Maxfiylik va xavfsizlik → Baribir ochish** orqali ochadi.
+Boshqa Mac’larda ogohlantirishsiz ochilishi uchun Apple Developer ID imzosi va notarizatsiya kerak (`BAYON_SIGN`, `BAYON_NOTARY`, skript boshida yozilgan). Ularsiz foydalanuvchi ilovani birinchi marta **Tizim sozlamalari → Maxfiylik va xavfsizlik → Baribir ochish** orqali ochadi.
 
 ## Cheklovlar
 

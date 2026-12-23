@@ -1,4 +1,4 @@
-//! `uzstt --serve PORT`: an OpenAI-compatible transcription server on 127.0.0.1, so that apps which speak to a
+//! `bayon --serve PORT`: an OpenAI-compatible transcription server on 127.0.0.1, so that apps which speak to a
 //! local Whisper server (whisper.cpp clients and the like) hear Uzbek through these models.
 //!
 //! `POST /v1/audio/transcriptions` (multipart, field `file` = a 16-bit PCM WAV) answers `{"text": "..."}`;
@@ -9,11 +9,11 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Instant;
 
-use uzstt::alphabet::Alphabet;
-use uzstt::dictionary::Dictionary;
-use uzstt::engine::recognize;
-use uzstt::models::Models;
-use uzstt::resample::Resampler;
+use bayon::alphabet::Alphabet;
+use bayon::dictionary::Dictionary;
+use bayon::engine::recognize;
+use bayon::models::Models;
+use bayon::resample::Resampler;
 
 use crate::wav;
 
@@ -82,7 +82,7 @@ fn handle(
 
     if method == "GET" {
         let body = if path.starts_with("/v1/models") {
-            r#"{"object":"list","data":[{"id":"uzstt","object":"model"}]}"#
+            r#"{"object":"list","data":[{"id":"bayon","object":"model"}]}"#
         } else {
             r#"{"status":"ok"}"#
         };

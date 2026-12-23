@@ -9,13 +9,13 @@ use std::time::Instant;
 #[allow(dead_code)]
 mod wav;
 
-use uzstt::alphabet::Alphabet;
-use uzstt::dictionary::Dictionary;
-use uzstt::engine::{Engine, Output, known, transcribe};
-use uzstt::models::{Models, find_dir};
-use uzstt::resample::Resampler;
+use bayon::alphabet::Alphabet;
+use bayon::dictionary::Dictionary;
+use bayon::engine::{Engine, Output, known, transcribe};
+use bayon::models::{Models, find_dir};
+use bayon::resample::Resampler;
 
-const HELP: &str = "bench <set.tsv> <wav papkasi> [--lang uz] [--models PAPKA] [--limit N] [--jobs N] [--live] [--repeat N] [--cut] [--gain dB] [--noise dB] [--noise-file WAV] [--words FAYL] [--show]
+const HELP: &str = "bench <set.tsv> <wav papkasi> [--lang uz] [--models PAPKA] [--limit N] [--jobs N] [--live] [--repeat N] [--cut] [--gain dB] [--noise dB] [--noise-file WAV] [--words FAYL] [--score] [--show]
 set.tsv: FLEURS formati (2-ustun fayl nomi, 3-ustun matn). scripts/fleurs.sh yuklab beradi.
 --live: diktovkadagi kabi jonli matn bilan (sekin); bo‘lmasa fayl rejimi.
 --repeat: har yozuvni N marta o‘lchab, eng tez vaqtini oladi.
@@ -23,6 +23,7 @@ set.tsv: FLEURS formati (2-ustun fayl nomi, 3-ustun matn). scripts/fleurs.sh yuk
 --gain dB, --noise dB: ovozni pasaytirish, nutqdan shuncha dB past oq shovqin qo‘shish.
 --noise-file: oq shovqin o‘rniga shu yozuv (kafe, ko‘cha) qo‘shiladi, --noise bilan birga.
 --words: har qatorda bitta atama, ular afzal ko‘riladi.
+--score: tanimaydi, set.tsv ning 4-ustunidagi tayyor matnni (boshqa dastur natijasi) baholaydi.
 --jobs: nechta yozuv bir vaqtda (4). Kechikish faqat --jobs 1 da o‘lchanadi.";
 
 /// What is done to a recording before it is recognized.
@@ -102,6 +103,7 @@ struct Clip {
 fn main() -> Result<(), String> {
     let (mut paths, mut models, mut lang) = (Vec::<PathBuf>::new(), None, "uz");
     let (mut limit, mut jobs, mut live, mut show) = (usize::MAX, 4usize, false, false);
+    let mut score = false;
     let mut repeat = 1usize;
     let mut sound = Sound::default();
     let mut words = Dictionary::default();
@@ -127,6 +129,7 @@ fn main() -> Result<(), String> {
                 words = Dictionary::from_lines(&list);
             }
             "--live" => live = true,
+            "--score" => score = true,
             "--show" => show = true,
             _ if a.starts_with('-') => return Err(HELP.into()),
             _ => paths.push(a.into()),
@@ -137,15 +140,15 @@ fn main() -> Result<(), String> {
     };
     let models = Models::load(&find_dir(models)?, Some(lang))?;
     let list = std::fs::read_to_string(tsv).map_err(|e| format!("{}: {e}", tsv.display()))?;
-    let list: Vec<(PathBuf, &str)> = list
+    let list: Vec<(PathBuf, &str, Option<&str>)> = list
         .lines()
         .filter_map(|line| {
             let mut cols = line.split('\t').skip(1);
             let path = dir.join(cols.next()?);
-            Some((path, cols.next()?))
+            Some((path, cols.next()?, score.then(|| cols.next().unwrap_or(""))))
         })
         // the set lists a few recordings that are not in its archive
-        .filter(|(path, _)| path.exists())
+        .filter(|(path, ..)| path.exists())
         .take(limit)
         .collect();
 
@@ -156,12 +159,15 @@ fn main() -> Result<(), String> {
             s.spawn(|| {
                 loop {
                     let at = next.fetch_add(1, Ordering::Relaxed);
-                    let Some((path, text)) = list.get(at) else {
+                    let Some((path, text, ready)) = list.get(at) else {
                         break;
                     };
                     // other programs only ever make a run slower: the fastest of several is the true time
                     let clip = (0..repeat.max(1))
-                        .map(|_| measure(&models, lang, path, text, live, (&sound, at), &words))
+                        .map(|_| match ready {
+                            Some(heard) => compare(path, text, heard),
+                            None => measure(&models, lang, path, text, live, (&sound, at), &words),
+                        })
                         .reduce(|a, b| {
                             let (mut a, b) = (a?, b?);
                             a.work = a.work.min(b.work);
@@ -236,7 +242,18 @@ fn measure(
     let (samples, rate) = wav::read(&bytes)?;
     let (samples, onset) = sound.apply(models, samples, rate, at);
     let (heard, work, finish, first) = recognize(models, lang, &samples, rate, live, words);
-    let (want, got) = (normal(text), normal(&heard));
+    Ok(Clip {
+        secs: samples.len() as f64 / rate as f64,
+        work,
+        finish,
+        first: first.map(|f| f - onset),
+        ..compare(path, text, &heard)?
+    })
+}
+
+/// The errors of `heard`, without any times.
+fn compare(path: &Path, text: &str, heard: &str) -> Result<Clip, String> {
+    let (want, got) = (normal(text), normal(heard));
     let (w, g): (Vec<&str>, Vec<&str>) = (want.split(' ').collect(), got.split(' ').collect());
     let (cw, cg): (Vec<char>, Vec<char>) = (want.chars().collect(), got.chars().collect());
     let errors = distance(&w, &g);
@@ -245,10 +262,10 @@ fn measure(
         words: (errors, w.len()),
         joined: (distance(&jw, &jg), jw.len()),
         chars: (distance(&cw, &cg), cw.len()),
-        secs: samples.len() as f64 / rate as f64,
-        work,
-        finish,
-        first: first.map(|f| f - onset),
+        secs: 0.0,
+        work: 0.0,
+        finish: 0.0,
+        first: None,
         diff: (errors > 0).then(|| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             format!("{name}\n  kerak:  {want}\n  chiqdi: {got}")
