@@ -21,6 +21,8 @@ final class AppState: ObservableObject {
     @AppStorage("startSound") var startSound = true
 
     let meter = LevelMeter()
+    /// The larger model for the final text, if the user has downloaded it.
+    let accurate = AccurateState()
     /// Uzbek speech-to-text for other apps on this Mac; off unless turned on in the settings.
     private let server = LocalSTTServer()
     private var models: SpeechModels?
@@ -39,6 +41,8 @@ final class AppState: ObservableObject {
     private var quiet = false
     /// A check from the command line types into this app, not into the one in front.
     private var typeInto: pid_t?
+    /// `--say` without `--type-into`: the text only goes to the log, not to the user's app or clipboard.
+    private var onlyLog = false
 
     /// `quiet`: a check run from the command line, without microphone and hotkey.
     func start(quiet: Bool = false) {
@@ -84,6 +88,8 @@ final class AppState: ObservableObject {
                 self.models = models
                 self.dictation = models?.recorder(lang: self.chosenLanguage)
                 self.applyWords()
+                self.accurate.changed = { [weak self] in self?.applyAccurate() }
+                self.accurate.apply()
                 if self.phase == .loading { self.phase = self.dictation == nil ? .failed : .idle }
                 if serve { self.applyServer() }
             }
@@ -95,12 +101,15 @@ final class AppState: ObservableObject {
         guard let models else { return }
         dictation = models.recorder(lang: chosenLanguage)
         applyWords()
+        applyAccurate()
     }
 
     /// The user's names and terms were changed in the settings.
     func applyWords() {
         dictation?.setWords(UserDefaults.standard.string(forKey: WordsPane.key) ?? "")
     }
+
+    private func applyAccurate() { dictation?.setAccurate(accurate.model) }
 
     /// The local server was turned on or off in the settings.
     func applyServer() {
@@ -191,6 +200,7 @@ final class AppState: ObservableObject {
             let said = final.trimmingCharacters(in: .whitespacesAndNewlines)
             let result = insert ? self.before + said : self.before.trimmingCharacters(in: .whitespaces)
             self.text = result
+            if self.onlyLog { return self.finished(linger: 0.5) }
             switch self.delivery {
             // cancelled words are thrown away, but not the ones the box already had
             case .confirm where !result.isEmpty: return self.review()
@@ -257,8 +267,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Dictates a 16 kHz recording at real speed without the microphone (`--say FILE`). With `--type-into BUNDLE` live
-    /// words go to that app, whatever is in front. The box is accepted after 2 s.
+    /// Dictates a 16 kHz recording at real speed without the microphone (`--say FILE`). The text goes to the
+    /// log, with `--type-into BUNDLE` to that app, whatever is in front. The box is accepted after 2 s.
     func say(_ file: String, into bundle: String?) {
         if let bundle {
             typeInto = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.processIdentifier
@@ -268,14 +278,19 @@ final class AppState: ObservableObject {
             Log.write("say: not ready, or not a 16-bit PCM WAV")
             return NSApp.terminate(nil)
         }
-        beginRecording()
-        guard let engine = recorder else { return }
+        onlyLog = bundle == nil
         Task {
+            while accurate.status == .loading { try? await Task.sleep(for: .milliseconds(100)) }
+            beginRecording()
+            guard let engine = recorder else { return }
             for from in stride(from: 0, to: samples.count, by: 1_600) {
                 hear(Array(samples[from..<min(from + 1_600, samples.count)]), engine)
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            let released = Date()
             endRecording(insert: true)
+            while phase == .finishing { try? await Task.sleep(for: .milliseconds(5)) }
+            Log.write("say: \(Int(Date().timeIntervalSince(released) * 1000)) ms to the final text")
             try? await Task.sleep(for: .seconds(2))
             acceptReview()
             try? await Task.sleep(for: .seconds(1))

@@ -43,6 +43,7 @@ struct GeneralPane: View {
         } footer: {
             Text("Til tanlansa matn darrov chiqadi. Avto rejimda birinchi soniyalarda kutish bor. Alifbo faqat o‘zbekcha matnga tegishli.")
         }
+        AccurateSection(accurate: state.accurate)
         Section("Gapirayotganda") {
             Toggle("Jonli matnni ko‘rsatish", isOn: $state.liveText)
             Toggle("Boshlanganda tovush chiqarish", isOn: $state.startSound)

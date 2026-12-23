@@ -140,7 +140,9 @@ wav, said = next(r for r in rows if 4 < length(r[0]) < 8)
 secs = length(wav)
 
 # the terminal program finds the models of the app
-cli = subprocess.run([str(APP.parent / "cli/bayon.exe"), "-f", str(wav), "uz"], capture_output=True, cwd="C:/")
+cli = subprocess.run([str(APP.parent / "cli/bayon.exe"), "-f", str(wav.resolve()), "uz"], capture_output=True, cwd="C:/")
+if cli.returncode:
+    print(cli.stderr.decode("utf-8", "replace"), flush=True)
 check("terminal", cli.stdout.decode("utf-8", "replace"), said)
 
 with Bayon(wav) as b, Notepad() as n:

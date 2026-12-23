@@ -25,4 +25,8 @@ void bayon_set_words(bayon_handle *h, const char *lines);
 void bayon_set_alphabet(bayon_handle *h, const char *name);
 /// Text of a whole recording at once, many times faster than feeding it with bayon_push.
 size_t bayon_transcribe(bayon_handle *h, const float *samples, size_t n, char *buf, size_t cap);
+/// The language of the last recording ("uz", ...), "" when there were several or none.
+size_t bayon_spoken(bayon_handle *h, char *buf, size_t cap);
+/// Text of another recognizer in lang, in everyday spelling: with the user's names and in the chosen alphabet.
+size_t bayon_write(bayon_handle *h, const char *text, const char *lang, char *buf, size_t cap);
 #endif

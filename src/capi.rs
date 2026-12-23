@@ -4,7 +4,7 @@
 use std::ffi::{CStr, c_char};
 use std::fmt::Write as _;
 
-use crate::alphabet::Alphabet;
+use crate::alphabet::{Alphabet, recognizer_spelling};
 use crate::dictionary::Dictionary;
 use crate::engine::{Engine, Output, known, recognize};
 use crate::models::Models;
@@ -16,6 +16,8 @@ pub struct Handle {
     engine: Option<Engine<'static>>,
     dictionary: Dictionary,
     alphabet: Alphabet,
+    /// Words of more than one language were heard in this recording.
+    several: bool,
     /// Language of the utterance being recognized.
     spoken: Option<&'static str>,
     committed: String,
@@ -39,6 +41,7 @@ impl Handle {
             engine: None,
             dictionary: Dictionary::default(),
             alphabet: Alphabet::New,
+            several: false,
             spoken: lang,
             committed: String::new(),
             partial: String::new(),
@@ -59,6 +62,7 @@ impl Handle {
         self.words.clear();
         self.out.clear();
         self.spoken = self.lang;
+        self.several = false;
         self.engine = Some(Engine::new(self.models, self.lang).with_words(&self.dictionary));
     }
 
@@ -99,7 +103,10 @@ impl Handle {
                         .push_str(&self.alphabet.write_in(self.spoken, &t));
                     self.partial.clear();
                 }
-                Output::Language(lang, _) => self.spoken = Some(lang),
+                Output::Language(lang, _) => {
+                    self.several |= self.spoken.is_some_and(|s| s != lang);
+                    self.spoken = Some(lang);
+                }
             }
         }
     }
@@ -223,6 +230,40 @@ pub unsafe extern "C" fn bayon_transcribe(
     }
     let audio = unsafe { std::slice::from_raw_parts(samples, n) };
     let text = recognize(h.models, h.lang, audio, &h.dictionary, h.alphabet);
+    write(&text, buf, cap)
+}
+
+/// The language of the last recording ("uz", …), "" when there were several or none.
+///
+/// # Safety
+/// `h` as above; `buf` has room for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bayon_spoken(h: *mut Handle, buf: *mut c_char, cap: usize) -> usize {
+    let h = unsafe { &*h };
+    let lang = h.spoken.filter(|_| !h.several).unwrap_or("");
+    write(lang, buf, cap)
+}
+
+/// `text` of another recognizer, in everyday spelling, with the user's names and in the chosen alphabet.
+///
+/// # Safety
+/// `h` as above; `text` and `lang` are valid C strings; `buf` has room for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bayon_write(
+    h: *mut Handle,
+    text: *const c_char,
+    lang: *const c_char,
+    buf: *mut c_char,
+    cap: usize,
+) -> usize {
+    let h = unsafe { &*h };
+    let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+    let text = if unsafe { CStr::from_ptr(lang) } == c"uz" {
+        let own = h.dictionary.correct(&recognizer_spelling(&text));
+        h.alphabet.write(&own)
+    } else {
+        h.dictionary.correct(&text)
+    };
     write(&text, buf, cap)
 }
 

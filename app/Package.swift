@@ -14,10 +14,13 @@ let package = Package(
         .target(name: "CBayon", path: "Sources/CBayon"),
         // Logic without audio, models or UI, so that it can be tested.
         .target(name: "DictationCore", path: "Sources/DictationCore"),
+        // The optional larger recognizer (Core ML) and its download.
+        .target(name: "Accurate", path: "Sources/Accurate"),
+        .testTarget(name: "AccurateTests", dependencies: ["Accurate"], path: "Tests/AccurateTests"),
         .testTarget(name: "DictationCoreTests", dependencies: ["DictationCore"], path: "Tests/DictationCoreTests"),
         .executableTarget(
             name: "Bayon",
-            dependencies: ["CBayon", "DictationCore", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["Accurate", "CBayon", "DictationCore", .product(name: "Sparkle", package: "Sparkle")],
             path: "Sources/Bayon",
             linkerSettings: [
                 // the Rust engine: `cargo build --release` first (build.sh does)
